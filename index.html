@@ -161,6 +161,7 @@
                     <li><button onclick="cambiaVista('cibo', 'Menu Settimanale', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-600 mr-3 flex-shrink-0"></span>Menu Settimanale</button></li>
                     <li><button onclick="cambiaVista('cibo', 'Ricette', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-600 mr-3 flex-shrink-0"></span>Ricette</button></li>
                     <li><button onclick="cambiaVista('cibo', 'Spese Supermercato', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-600 mr-3 flex-shrink-0"></span>Spese Supermercato</button></li>
+                    <li><button onclick="cambiaVista('cibo', 'Spesa live', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-600 mr-3 flex-shrink-0"></span>Spesa live</button></li>
                 </ul>
             </div>
 
@@ -317,7 +318,7 @@
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "26.11.2026_09.35";
+        const CURRENT_APP_VERSION = "30.11.2026_09.19";
         const savedVersion = localStorage.getItem('gestionale_version');
         if (savedVersion && savedVersion !== CURRENT_APP_VERSION) {
             setTimeout(() => {
@@ -853,7 +854,7 @@
             activeUnsubscribes.push(onSnapshot(refs.cibo_spesa, (snap) => {
                 window.appState.dati.cibo_spesa = [];
                 snap.forEach(d => window.appState.dati.cibo_spesa.push({ id: d.id, ...d.data() }));
-                if(window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Lista della Spesa') renderizzaContenuto();
+                if(window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Lista della Spesa' || window.appState.sottoCategoria === 'Spesa live')) renderizzaContenuto();
             }));
             activeUnsubscribes.push(onSnapshot(refs.cibo_menu, (snap) => {
                 window.appState.dati.cibo_menu = [];
@@ -1059,6 +1060,14 @@
                 } else if (window.appState.sottoCategoria === 'Spese Supermercato') {
                     actions.innerHTML = puoModificare("cibo") ? `<button onclick="apriModaleScontrino()" class="w-full md:w-auto bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> Aggiungi Scontrino</button>` : "";
                     container.innerHTML = creaHtmlSpeseSupermercato();
+                } else if (window.appState.sottoCategoria === 'Spesa live') {
+                    actions.innerHTML = puoModificare("cibo") ? `
+                        <div class="flex flex-wrap md:flex-nowrap gap-2 w-full md:w-auto justify-end">
+                            <button onclick="deselezionaTuttiSpesaLive()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Togli la spunta a tutti gli articoli presi"><i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reset Spunte</button>
+                            <button onclick="ripristinaListaSpesa()" class="flex-1 md:flex-none bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Riporta tutto in dispensa a fine spesa"><i data-lucide="check-check" class="w-4 h-4"></i> Chiudi Spesa</button>
+                        </div>
+                    ` : "";
+                    container.innerHTML = creaHtmlSpesaLive();
                 } else if (window.appState.sottoCategoria === 'Ricette') {
                     actions.innerHTML = puoModificare("cibo") ? `<button onclick="apriModaleRicetta()" class="w-full md:w-auto bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> Nuova Ricetta</button>` : "";
                     container.innerHTML = creaHtmlCiboRicette();
@@ -3592,7 +3601,7 @@
 
         window.spostaSpesa = async (id, toLista) => {
             if (!window.puoModificare('cibo')) return mostraNotifica("Non hai i permessi per questa operazione.", "error");
-            let data = { in_lista: toLista, comprato: false, ts: Date.now() };
+            let data = { in_lista: toLista, comprato: false, preso_da: '', preso_ts: null, ts: Date.now() };
             if (!toLista) data.quantita = ''; // Svuota la quantità se torna in dispensa
             await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', id), data);
         };
@@ -3608,7 +3617,12 @@
 
         window.toggleSpesaComprato = async (id, isChecked) => {
             if (!window.puoModificare('cibo')) return mostraNotifica("Non hai i permessi per questa operazione.", "error");
-            await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', id), { comprato: isChecked });
+            const utente = (isChecked && auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split('@')[0] : '';
+            await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', id), {
+                comprato: isChecked,
+                preso_da: utente,
+                preso_ts: isChecked ? Date.now() : null
+            });
         };
 
         window.apriModaleSpesa = (id = null) => {
@@ -3727,6 +3741,8 @@
                         await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', item.id), {
                             in_lista: false,
                             comprato: false,
+                            preso_da: '',
+                            preso_ts: null,
                             quantita: ''
                         });
                     }
@@ -4189,6 +4205,142 @@
             window.mostraNotifica("Scontrino registrato!", "success");
         };
         // --- FINE SPESE SUPERMERCATO ---
+
+        // ==========================================
+        // VISTA E LOGICA: SPESA LIVE (REAL-TIME SUPERMERCATO)
+        // ==========================================
+        window.creaHtmlSpesaLive = () => {
+            const spesaDb = window.appState.dati.cibo_spesa || [];
+            const inLista = spesaDb.filter(s => s.in_lista);
+
+            if (inLista.length === 0) {
+                return `
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 md:p-12 text-center mt-2 max-w-xl mx-auto">
+                    <div class="w-16 h-16 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mx-auto mb-4">
+                        <i data-lucide="shopping-cart" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-slate-800 mb-1">Carrello della spesa vuoto</h3>
+                    <p class="text-sm text-slate-500 mb-6">Aggiungi i prodotti da comprare nella sezione <strong>Lista della Spesa</strong>: appariranno qui in diretta pronti da spuntare al supermercato.</p>
+                    <button onclick="cambiaVista('cibo', 'Lista della Spesa')" class="bg-rose-500 hover:bg-rose-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition-colors inline-flex items-center gap-2">
+                        <i data-lucide="list-plus" class="w-4 h-4"></i> Vai alla Lista della Spesa
+                    </button>
+                </div>`;
+            }
+
+            const getCatIndex = (cat) => {
+                const idx = window.CATEGORIE_SPESA.indexOf(cat || 'Varie');
+                return idx === -1 ? 999 : idx;
+            };
+
+            const sortByCorsia = (a, b) => {
+                const diff = getCatIndex(a.categoria) - getCatIndex(b.categoria);
+                if (diff !== 0) return diff;
+                return (a.nome || '').localeCompare(b.nome || '');
+            };
+
+            const daPrendere = inLista.filter(s => !s.comprato).sort(sortByCorsia);
+            const giaPresi = inLista.filter(s => s.comprato).sort((a, b) => (b.preso_ts || b.ts || 0) - (a.preso_ts || a.ts || 0));
+
+            const totale = inLista.length;
+            const presiCount = giaPresi.length;
+            const mancantiCount = daPrendere.length;
+            const perc = Math.round((presiCount / totale) * 100);
+            const canEdit = window.puoModificare('cibo');
+
+            const renderLiveRow = (item, isPreso) => {
+                const clickAttr = canEdit ? `onclick="toggleSpesaComprato('${item.id}', ${!isPreso})"` : '';
+                const cursorClass = canEdit ? 'cursor-pointer active:scale-[0.99]' : 'cursor-default';
+                const rowStyle = isPreso
+                    ? 'bg-emerald-50/60 border-emerald-200/80 text-slate-400'
+                    : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-800 shadow-sm';
+                const checkboxHtml = isPreso
+                    ? '<div class="w-6 h-6 rounded-md bg-emerald-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm"><i data-lucide="check" class="w-4 h-4"></i></div>'
+                    : '<div class="w-6 h-6 rounded-md border-2 border-slate-300 bg-slate-50 flex-shrink-0"></div>';
+
+                return `
+                <div ${clickAttr} class="px-3.5 py-3 rounded-xl border ${rowStyle} ${cursorClass} flex items-center justify-between gap-3 transition-all select-none">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                        ${checkboxHtml}
+                        <div class="min-w-0 flex-1">
+                            <span class="font-bold text-sm md:text-base block break-words leading-snug ${isPreso ? 'line-through text-slate-400' : 'text-slate-800'}">${window.escapeStr(item.nome)}</span>
+                            ${isPreso && item.preso_da ? `<span class="text-[10px] font-semibold text-emerald-700/80 block mt-0.5">Preso da ${window.escapeStr(item.preso_da)}</span>` : ''}
+                        </div>
+                    </div>
+                    ${item.quantita ? `<span class="text-xs font-bold px-2.5 py-1 rounded-lg flex-shrink-0 ${isPreso ? 'bg-emerald-100/70 text-emerald-700/70 line-through' : 'bg-rose-50 text-rose-700 border border-rose-200'}">${window.escapeStr(item.quantita)}</span>` : ''}
+                </div>`;
+            };
+
+            return `
+            <div class="max-w-3xl mx-auto mt-1 space-y-5">
+                <!-- Barra di avanzamento Live -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+                    <div class="flex items-center justify-between gap-2 mb-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${navigator.onLine ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                                <span class="w-2 h-2 rounded-full ${navigator.onLine ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}"></span>
+                                ${navigator.onLine ? 'Sync Live' : 'Offline'}
+                            </span>
+                            <span class="text-xs font-semibold text-slate-500">${mancantiCount === 0 ? 'Tutto nel carrello!' : `Mancano <strong>${mancantiCount}</strong> ${mancantiCount === 1 ? 'articolo' : 'articoli'}`}</span>
+                        </div>
+                        <span class="text-sm font-black text-slate-800">${presiCount} / ${totale}</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                        <div class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300" style="width: ${perc}%"></div>
+                    </div>
+                </div>
+
+                <!-- Articoli da prendere -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5 px-1">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
+                            <i data-lucide="shopping-basket" class="w-4 h-4"></i> Da prendere (${mancantiCount})
+                        </h3>
+                        <span class="text-[11px] text-slate-400">Tocca un articolo per spuntarlo</span>
+                    </div>
+                    ${mancantiCount > 0
+                        ? `<div class="space-y-2">${daPrendere.map(item => renderLiveRow(item, false)).join('')}</div>`
+                        : `<div class="bg-emerald-50 border border-emerald-200 rounded-xl p-5 text-center text-emerald-800">
+                               <i data-lucide="party-popper" class="w-8 h-8 text-emerald-600 mx-auto mb-2"></i>
+                               <p class="font-bold text-sm">Spesa completata! Avete preso tutti gli articoli.</p>
+                           </div>`
+                    }
+                </div>
+
+                <!-- Articoli già presi -->
+                ${presiCount > 0 ? `
+                <div class="pt-2 border-t border-slate-200">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-2.5 px-1 flex items-center gap-1.5">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i> Già presi (${presiCount})
+                    </h3>
+                    <div class="space-y-2">
+                        ${giaPresi.map(item => renderLiveRow(item, true)).join('')}
+                    </div>
+                </div>` : ''}
+            </div>`;
+        };
+
+        window.deselezionaTuttiSpesaLive = () => {
+            if (!window.puoModificare('cibo')) return mostraNotifica("Non hai i permessi per questa operazione.", "error");
+            const presi = (window.appState.dati.cibo_spesa || []).filter(s => s.in_lista && s.comprato);
+            if (presi.length === 0) return mostraNotifica("Nessun articolo spuntato da resettare.", "info");
+
+            window.chiediConferma("Vuoi togliere la spunta a tutti gli articoli già presi?", async () => {
+                try {
+                    for (const item of presi) {
+                        await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', item.id), {
+                            comprato: false,
+                            preso_da: '',
+                            preso_ts: null
+                        });
+                    }
+                    mostraNotifica("Spunte azzerate!", "success");
+                } catch (e) {
+                    console.error(e);
+                    mostraNotifica("Errore durante il reset", "error");
+                }
+            }, 'reset');
+        };
+        // --- FINE SPESA LIVE ---
 
 
 // --- 2. MENU SETTIMANALE ---
