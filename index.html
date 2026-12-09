@@ -318,7 +318,7 @@
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "30.11.2026_09.19";
+        const CURRENT_APP_VERSION = "09.12.2026_10.15";
         const savedVersion = localStorage.getItem('gestionale_version');
         if (savedVersion && savedVersion !== CURRENT_APP_VERSION) {
             setTimeout(() => {
@@ -964,9 +964,16 @@
                 btn.classList.add('text-slate-400');
             });
             
-            if (btnElement) {
-                btnElement.classList.add('bg-blue-600', 'text-white');
-                btnElement.classList.remove('text-slate-400');
+            let activeBtn = btnElement;
+            if (!activeBtn) {
+                activeBtn = Array.from(document.querySelectorAll('.menu-btn')).find(btn => {
+                    const oc = btn.getAttribute('onclick') || '';
+                    return oc.includes(`'${vista}'`) && oc.includes(`'${titolo}'`);
+                });
+            }
+            if (activeBtn) {
+                activeBtn.classList.add('bg-blue-600', 'text-white');
+                activeBtn.classList.remove('text-slate-400');
             }
 
             if (window.innerWidth < 768) {
@@ -1040,20 +1047,24 @@
             }
             else if (window.appState.vistaAttuale === 'cibo') {
                 if (window.appState.sottoCategoria === 'Lista della Spesa') {
-                    actions.innerHTML = puoModificare("cibo") ? `
+                    actions.innerHTML = `
                         <div class="flex flex-wrap md:flex-nowrap gap-2 w-full md:w-auto justify-end">
-                            <button onclick="ripristinaListaSpesa()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Riporta tutto in dispensa"><i data-lucide="rotate-ccw" class="w-4 h-4"></i> Svuota Lista</button>
-                            <button onclick="esportaSpesa()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="share" class="w-4 h-4"></i> Invia / Copia</button>
-                            <button onclick="apriModaleSpesa()" class="w-full md:w-auto bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> Aggiungi</button>
+                            <button onclick="cambiaVista('cibo', 'Menu Settimanale')" class="flex-1 md:flex-none bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap" title="Passa al Menu Settimanale"><i data-lucide="calendar-days" class="w-4 h-4"></i> Menu Settimanale</button>
+                            ` + (puoModificare("cibo") ? `
+                            <button onclick="ripristinaListaSpesa()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap" title="Riporta tutto in dispensa"><i data-lucide="rotate-ccw" class="w-4 h-4"></i> Svuota Lista</button>
+                            <button onclick="esportaSpesa()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="share" class="w-4 h-4"></i> Invia / Copia</button>
+                            <button onclick="apriModaleSpesa()" class="w-full md:w-auto bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="plus" class="w-4 h-4"></i> Aggiungi</button>
+                            ` : "") + `
                         </div>
-                    ` : "";
+                    `;
                     container.innerHTML = creaHtmlCiboSpesa();
                 } else if (window.appState.sottoCategoria === 'Menu Settimanale') {
                     actions.innerHTML = `
-                        <div class="flex flex-col md:flex-row gap-2 w-full md:w-auto">
-                            <button onclick="esportaMenu()" class="w-full md:w-auto bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="download" class="w-4 h-4"></i> Esporta</button>
-                            ` + (puoModificare("cibo") ? `<button onclick="apriModaleSalvaMenu()" class="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="save" class="w-4 h-4"></i> Salva</button>
-                            <button onclick="apriModaleCaricaMenu()" class="w-full md:w-auto bg-slate-800 hover:bg-slate-900 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="folder-open" class="w-4 h-4"></i> Modelli</button>` : "") + `
+                        <div class="flex flex-wrap md:flex-nowrap gap-2 w-full md:w-auto justify-end">
+                            <button onclick="cambiaVista('cibo', 'Lista della Spesa')" class="flex-1 md:flex-none bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap" title="Passa alla Lista della Spesa"><i data-lucide="shopping-cart" class="w-4 h-4"></i> Lista Spesa</button>
+                            <button onclick="esportaMenu()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="download" class="w-4 h-4"></i> Esporta</button>
+                            ` + (puoModificare("cibo") ? `<button onclick="apriModaleSalvaMenu()" class="flex-1 md:flex-none bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="save" class="w-4 h-4"></i> Salva</button>
+                            <button onclick="apriModaleCaricaMenu()" class="flex-1 md:flex-none bg-slate-800 hover:bg-slate-900 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="folder-open" class="w-4 h-4"></i> Modelli</button>` : "") + `
                         </div>
                     `;
                     container.innerHTML = creaHtmlCiboMenu();
