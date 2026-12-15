@@ -12,7 +12,7 @@ Un applicativo web progressivo (PWA) leggero, portatile, utilizzabile anche offl
 - **Carte e Tessere (Stocard Clone):** Portafoglio digitale con scanner fotocamera e generazione codici a barre (EAN-13, EAN-8, UPC, CODE128).
 - **Blocco Note & Agenda Condivisa:** Note rapide con ricerca ed evidenziazione, più calendario mensile condiviso per tutta la famiglia.
 - **Scadenzario & Esportazione:** Motore di ricerca scadenze per data o anno solare con esportazione in Word (`.docx`) e PDF tabellare.
-- **Amministrazione & Sicurezza:** Gestione utenti, permessi granulari (visualizzazione/modifica per singola sezione), sessioni attive e Audit Log.
+- **Amministrazione & Sicurezza:** Gestione utenti, permessi granulari (visualizzazione/modifica per singola sezione), sessioni attive, Audit Log e **Backup & Ripristino cifrato AES-256** con password.
 
 ## 🚀 Architettura e Utilizzo
 L'applicazione è ospitata su **GitHub Pages** ed è installabile su smartphone (iOS e Android) e PC tramite il file `index.html`.

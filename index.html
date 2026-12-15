@@ -243,6 +243,7 @@
                             <li><button onclick="cambiaVista('admin', 'Utenti', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Utenti & Permessi</button></li>
                             <li><button onclick="cambiaVista('admin', 'Sessioni', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Sessioni Attive</button></li>
                             <li><button onclick="cambiaVista('admin', 'Audit Log', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Audit Log</button></li>
+                            <li><button onclick="cambiaVista('admin', 'Backup & Ripristino', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Backup &amp; Ripristino</button></li>
                         </ul>
                     </li>
                 </ul>
@@ -318,7 +319,7 @@
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "09.12.2026_10.15";
+        const CURRENT_APP_VERSION = "15.12.2026_14.56";
         const savedVersion = localStorage.getItem('gestionale_version');
         if (savedVersion && savedVersion !== CURRENT_APP_VERSION) {
             setTimeout(() => {
@@ -1075,7 +1076,7 @@
                     actions.innerHTML = puoModificare("cibo") ? `
                         <div class="flex flex-wrap md:flex-nowrap gap-2 w-full md:w-auto justify-end">
                             <button onclick="deselezionaTuttiSpesaLive()" class="flex-1 md:flex-none bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Togli la spunta a tutti gli articoli presi"><i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reset Spunte</button>
-                            <button onclick="ripristinaListaSpesa()" class="flex-1 md:flex-none bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Riporta tutto in dispensa a fine spesa"><i data-lucide="check-check" class="w-4 h-4"></i> Chiudi Spesa</button>
+                            <button onclick="ripristinaListaSpesa(true)" class="flex-1 md:flex-none bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors" title="Riporta tutto in dispensa a fine spesa"><i data-lucide="check-check" class="w-4 h-4"></i> Chiudi Spesa</button>
                         </div>
                     ` : "";
                     container.innerHTML = creaHtmlSpesaLive();
@@ -2163,6 +2164,97 @@
                         </table>
                     </div>
                 `;
+            } else if (sub === 'Backup & Ripristino') {
+                icon = 'database-backup';
+                const allegatiList = window.appState.dati.allegati || [];
+                const allegatiBytes = allegatiList.reduce((acc, a) => acc + (parseInt(a.dimensione) || 0), 0);
+                const allegatiSizeLabel = allegatiBytes >= 1024 * 1024
+                    ? `${(allegatiBytes / (1024 * 1024)).toFixed(2)} MB`
+                    : `${(allegatiBytes / 1024).toFixed(0)} KB`;
+                const colsCount = [
+                    'scadenze_casa', 'veicoli', 'prestiti', 'note', 'cibo_spesa',
+                    'cibo_menu', 'cibo_ricette', 'cibo_menu_salvati',
+                    'spese_supermercato', 'detersivi', 'tessere', 'calendario', 'utenti'
+                ].reduce((sum, key) => sum + ((window.appState.dati[key] || []).length), 0);
+
+                content = `
+                <div class="bg-blue-50 border-l-4 border-blue-600 p-4 rounded-r-lg mb-6 text-sm text-blue-900">
+                    <strong>Sicurezza AES-256:</strong> Il file di backup viene cifrato direttamente sul tuo dispositivo con la password che scegli. Senza quella password è illeggibile e puoi conservarlo al sicuro su PC, USB o Cloud.
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- ESPORTA BACKUP -->
+                    <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 flex flex-col">
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
+                                <i data-lucide="download" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 text-base">Esporta Backup Cifrato</h4>
+                                <p class="text-xs text-slate-500">${colsCount} record di dati + ${allegatiList.length} allegati (${allegatiSizeLabel})</p>
+                            </div>
+                        </div>
+
+                        <form onsubmit="esportaBackupCifrato(event)" class="space-y-4 flex-1 flex flex-col">
+                            <label class="flex items-center gap-2.5 p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
+                                <input type="checkbox" id="backup-includi-allegati" checked class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500">
+                                <span class="text-xs font-semibold text-slate-700">Includi allegati (foto e PDF: ${allegatiList.length} file, ~${allegatiSizeLabel})</span>
+                            </label>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Password di cifratura (min. 6 caratteri)</label>
+                                <input type="password" id="backup-export-pass" required minlength="6" placeholder="Scegli una password sicura..." class="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-emerald-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Conferma Password</label>
+                                <input type="password" id="backup-export-pass-confirm" required minlength="6" placeholder="Ripeti la password..." class="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-emerald-500">
+                            </div>
+
+                            <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 inline mr-1 -mt-0.5"></i> Conserva bene questa password: se la perdi, il file non potrà essere decifrato.
+                            </p>
+
+                            <button type="submit" id="btn-esporta-backup" class="mt-auto w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-lg font-bold text-sm shadow-sm transition-colors flex items-center justify-center gap-2">
+                                <i data-lucide="lock" class="w-4 h-4"></i> Scarica Backup Cifrato (.json)
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- RIPRISTINA BACKUP -->
+                    <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 flex flex-col">
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-10 h-10 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+                                <i data-lucide="upload" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 text-base">Ripristina da Backup</h4>
+                                <p class="text-xs text-slate-500">Ricarica i dati e gli allegati mantenendo gli ID originali</p>
+                            </div>
+                        </div>
+
+                        <form onsubmit="ripristinaBackupCifrato(event)" class="space-y-4 flex-1 flex flex-col">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">File di Backup (.json)</label>
+                                <input type="file" id="backup-import-file" accept=".json,application/json" required class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-900 cursor-pointer">
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Password del Backup</label>
+                                <input type="password" id="backup-import-pass" required placeholder="Inserisci la password usata in esportazione..." class="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-amber-500">
+                            </div>
+
+                            <p class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                                <i data-lucide="info" class="w-3.5 h-3.5 inline mr-1 -mt-0.5 text-blue-600"></i> Il ripristino aggiorna/ricrea i documenti presenti nel file di backup mantenendo intatti i collegamenti tra voci e allegati.
+                            </p>
+
+                            <button type="submit" id="btn-ripristina-backup" class="mt-auto w-full bg-slate-800 hover:bg-slate-900 text-white py-3 rounded-lg font-bold text-sm shadow-sm transition-colors flex items-center justify-center gap-2">
+                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Verifica e Ripristina Backup
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                `;
             } else {
                 content = `
                     <div class="flex flex-col items-center justify-center py-20 text-slate-400 text-center bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -2180,6 +2272,198 @@
             </div>
             ${content}
             `;
+        };
+
+        // --- BACKUP CIFRATO AES-256 E RIPRISTINO (SOLO ADMIN) ---
+        const BACKUP_USER_COLLECTIONS = [
+            'scadenze_casa', 'veicoli', 'prestiti', 'allegati', 'note',
+            'cibo_spesa', 'cibo_menu', 'cibo_ricette', 'cibo_menu_salvati',
+            'spese_supermercato', 'detersivi', 'tessere', 'calendario'
+        ];
+
+        window.esportaBackupCifrato = (e) => {
+            e.preventDefault();
+            if (!auth.currentUser || auth.currentUser.email !== ADMIN_EMAIL) {
+                return mostraNotifica("Operazione riservata all'Amministratore.", "error");
+            }
+            if (typeof CryptoJS === 'undefined') {
+                return mostraNotifica("Libreria di cifratura non disponibile offline. Riprova online.", "error");
+            }
+
+            const p1 = document.getElementById('backup-export-pass').value;
+            const p2 = document.getElementById('backup-export-pass-confirm').value;
+            const includiAllegati = document.getElementById('backup-includi-allegati').checked;
+
+            if (p1.length < 6) return mostraNotifica("La password deve essere di almeno 6 caratteri.", "error");
+            if (p1 !== p2) return mostraNotifica("Le due password non coincidono!", "error");
+
+            try {
+                const collectionsData = {};
+                BACKUP_USER_COLLECTIONS.forEach(col => {
+                    if (col === 'allegati' && !includiAllegati) return;
+                    collectionsData[col] = window.appState.dati[col] || [];
+                });
+                collectionsData.utenti = window.appState.dati.utenti || [];
+                collectionsData.audit_logs = window.appState.dati.audit_logs || [];
+
+                const innerPayload = {
+                    app: 'GestioneFamiliare',
+                    appVersion: CURRENT_APP_VERSION,
+                    exportedAt: Date.now(),
+                    includeAllegati: includiAllegati,
+                    collections: collectionsData
+                };
+
+                const encryptedPayload = CryptoJS.AES.encrypt(JSON.stringify(innerPayload), p1).toString();
+                const wrapper = {
+                    format: 'GestioneFamiliare_EncryptedBackup_v1',
+                    cipher: 'AES-256',
+                    appVersion: CURRENT_APP_VERSION,
+                    exportedAt: new Date().toISOString(),
+                    includeAllegati: includiAllegati,
+                    payload: encryptedPayload
+                };
+
+                const now = new Date();
+                const dd = String(now.getDate()).padStart(2, '0');
+                const mm = String(now.getMonth() + 1).padStart(2, '0');
+                const yyyy = now.getFullYear();
+                const hh = String(now.getHours()).padStart(2, '0');
+                const min = String(now.getMinutes()).padStart(2, '0');
+                const filename = `Backup_GestioneFamiliare_${dd}.${mm}.${yyyy}_${hh}.${min}.json`;
+
+                const blob = new Blob([JSON.stringify(wrapper, null, 2)], { type: 'application/json;charset=utf-8' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
+                setTimeout(() => window.URL.revokeObjectURL(url), 2000);
+
+                document.getElementById('backup-export-pass').value = '';
+                document.getElementById('backup-export-pass-confirm').value = '';
+                mostraNotifica(`Backup cifrato scaricato (${filename})!`, "success", 4500);
+                window.registraAudit('Export', `Esportato backup cifrato AES-256 (${includiAllegati ? 'con allegati' : 'senza allegati'})`);
+            } catch (err) {
+                console.error("Errore esportazione backup:", err);
+                mostraNotifica("Errore durante la creazione del backup.", "error");
+            }
+        };
+
+        window.ripristinaBackupCifrato = (e) => {
+            e.preventDefault();
+            if (!auth.currentUser || auth.currentUser.email !== ADMIN_EMAIL) {
+                return mostraNotifica("Operazione riservata all'Amministratore.", "error");
+            }
+            if (typeof CryptoJS === 'undefined') {
+                return mostraNotifica("Libreria di decifratura non disponibile offline. Riprova online.", "error");
+            }
+
+            const fileInput = document.getElementById('backup-import-file');
+            const pass = document.getElementById('backup-import-pass').value;
+            if (!fileInput.files || fileInput.files.length === 0) {
+                return mostraNotifica("Seleziona prima un file di backup .json.", "error");
+            }
+
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                let decryptedObj = null;
+                try {
+                    const wrapper = JSON.parse(ev.target.result);
+                    if (!wrapper || wrapper.format !== 'GestioneFamiliare_EncryptedBackup_v1' || !wrapper.payload) {
+                        return mostraNotifica("Formato file di backup non riconosciuto.", "error");
+                    }
+                    const bytes = CryptoJS.AES.decrypt(wrapper.payload, pass);
+                    const decryptedStr = bytes.toString(CryptoJS.enc.Utf8);
+                    if (!decryptedStr) {
+                        return mostraNotifica("Password errata o file corrotto!", "error");
+                    }
+                    decryptedObj = JSON.parse(decryptedStr);
+                    if (!decryptedObj || !decryptedObj.collections) {
+                        return mostraNotifica("Struttura del backup non valida.", "error");
+                    }
+                } catch (err) {
+                    console.error("Errore decifratura backup:", err);
+                    return mostraNotifica("Password errata o file di backup non valido!", "error");
+                }
+
+                const cols = decryptedObj.collections;
+                const restoreCols = [...BACKUP_USER_COLLECTIONS, 'utenti'];
+                let totalDocs = 0;
+                let activeCols = 0;
+                restoreCols.forEach(c => {
+                    if (Array.isArray(cols[c]) && cols[c].length > 0) {
+                        totalDocs += cols[c].length;
+                        activeCols += 1;
+                    }
+                });
+
+                if (totalDocs === 0) {
+                    return mostraNotifica("Il backup non contiene documenti da ripristinare.", "info");
+                }
+
+                const dataBackupStr = decryptedObj.exportedAt
+                    ? window.formattaDataOraIT(decryptedObj.exportedAt)
+                    : 'data sconosciuta';
+
+                window.chiediConferma(
+                    `Backup valido del ${dataBackupStr}: trovati ${totalDocs} elementi in ${activeCols} sezioni. Vuoi ripristinarli su Firestore mantenendo gli ID originali?`,
+                    async () => {
+                        const btn = document.getElementById('btn-ripristina-backup');
+                        const origHtml = btn ? btn.innerHTML : '';
+                        if (btn) btn.disabled = true;
+
+                        let done = 0;
+                        let errors = 0;
+                        try {
+                            for (const colName of restoreCols) {
+                                const docs = cols[colName];
+                                if (!Array.isArray(docs) || docs.length === 0) continue;
+
+                                for (const item of docs) {
+                                    if (!item || !item.id) continue;
+                                    const { id: docId, ...docData } = item;
+                                    try {
+                                        const docRef = colName === 'utenti'
+                                            ? doc(db, 'artifacts', APP_ID, 'utenti', docId)
+                                            : doc(db, 'artifacts', APP_ID, 'users', currentUserId, colName, docId);
+                                        await fbSetDoc(docRef, docData);
+                                    } catch (docErr) {
+                                        console.warn(`Errore ripristino ${colName}/${docId}:`, docErr);
+                                        errors++;
+                                    }
+                                    done++;
+                                    if (btn && (done % 5 === 0 || done === totalDocs)) {
+                                        btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Ripristino ${done}/${totalDocs}...`;
+                                        lucide.createIcons({ root: btn });
+                                    }
+                                }
+                            }
+
+                            fileInput.value = '';
+                            document.getElementById('backup-import-pass').value = '';
+                            window.registraAudit('Ripristino', `Ripristinato backup del ${dataBackupStr} (${done - errors}/${totalDocs} record)`);
+                            if (errors === 0) {
+                                mostraNotifica(`Ripristino completato! ${done} elementi caricati.`, "success", 5000);
+                            } else {
+                                mostraNotifica(`Ripristino completato con ${errors} avvisi (${done - errors}/${totalDocs} caricati).`, "info", 5000);
+                            }
+                        } catch (restoreErr) {
+                            console.error("Errore ripristino:", restoreErr);
+                            mostraNotifica("Errore durante il ripristino del backup.", "error");
+                        } finally {
+                            if (btn) {
+                                btn.innerHTML = origHtml;
+                                btn.disabled = false;
+                                lucide.createIcons({ root: btn });
+                            }
+                        }
+                    },
+                    'reset'
+                );
+            };
+            reader.readAsText(file);
         };
 
         // --- CREAZIONE NUOVO UTENTE (VIA SECONDARY APP PER NON SCONNETTERE ADMIN) ---
@@ -3287,8 +3571,8 @@
                         <label class="block text-sm font-semibold text-blue-900 mb-1 flex items-center gap-2">
                             <i data-lucide="upload-cloud" class="w-4 h-4"></i> Carica foto o documento (Libretto, Polizza, Ricevute, Verbali)
                         </label>
-                        <p class="text-xs text-slate-500 mb-3">Formati supportati: PDF, JPG, PNG (Max: 750KB per file).</p>
-                        <input type="file" id="input-allegato" accept=".pdf,.jpg,.jpeg,.png" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
+                        <p class="text-xs text-slate-500 mb-3">Formati supportati: <strong>JPG, PNG, WebP</strong> (compressi automaticamente) e <strong>PDF</strong> (Max: 750KB).</p>
+                        <input type="file" id="input-allegato" accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
                         <button id="btn-salva-allegato" onclick="salvaAllegato()" class="mt-3 w-full bg-slate-800 text-white font-semibold py-2.5 rounded-lg hover:bg-slate-900 transition shadow-sm">Allega e Salva nel Cloud</button>
                     </div>` : ''}
                     <div class="${canEdit ? 'pt-4 border-t border-slate-200' : ''}">
@@ -3337,6 +3621,78 @@
             }
         };
 
+        window.comprimiImmagineAllegato = (file, maxBytes = 700 * 1024) => {
+            return new Promise((resolve, reject) => {
+                const imgUrl = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        URL.revokeObjectURL(imgUrl);
+                        const calcBytes = (dataUrl) => {
+                            const commaIdx = dataUrl.indexOf(',');
+                            const b64Len = commaIdx > -1 ? (dataUrl.length - commaIdx - 1) : dataUrl.length;
+                            return Math.round((b64Len * 3) / 4);
+                        };
+
+                        const maxDims = [1600, 1280, 1024, 800];
+                        const qualities = [0.85, 0.72, 0.60, 0.48, 0.35];
+                        let bestUrl = '';
+                        let bestBytes = Infinity;
+
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+
+                        outer:
+                        for (const maxDim of maxDims) {
+                            let w = img.naturalWidth || img.width;
+                            let h = img.naturalHeight || img.height;
+                            if (w > maxDim || h > maxDim) {
+                                if (w >= h) {
+                                    h = Math.round((h * maxDim) / w);
+                                    w = maxDim;
+                                } else {
+                                    w = Math.round((w * maxDim) / h);
+                                    h = maxDim;
+                                }
+                            }
+                            canvas.width = Math.max(1, w);
+                            canvas.height = Math.max(1, h);
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                            for (const q of qualities) {
+                                const dataUrl = canvas.toDataURL('image/jpeg', q);
+                                const bytes = calcBytes(dataUrl);
+                                if (bytes < bestBytes) {
+                                    bestBytes = bytes;
+                                    bestUrl = dataUrl;
+                                }
+                                if (bytes <= maxBytes) {
+                                    break outer;
+                                }
+                            }
+                        }
+
+                        const baseName = file.name.replace(/\.[^.]+$/, '');
+                        resolve({
+                            dataUrl: bestUrl,
+                            sizeBytes: bestBytes,
+                            nomeFile: `${baseName}.jpg`,
+                            tipo: 'image/jpeg'
+                        });
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                img.onerror = (err) => {
+                    URL.revokeObjectURL(imgUrl);
+                    reject(err);
+                };
+                img.src = imgUrl;
+            });
+        };
+
         window.salvaAllegato = async () => { 
             if (!window.puoModificare(window.getPermCatDaCollezione(window.appState.allegatiAperti.collezione))) {
                 return mostraNotifica("Non hai i permessi per caricare allegati.", "error");
@@ -3345,36 +3701,71 @@
             const btn = document.getElementById('btn-salva-allegato');
             if (!input.files || input.files.length === 0) return mostraNotifica('Seleziona prima un file!', 'error');
             const file = input.files[0];
-            const maxKb = 750; 
-            if (file.size > maxKb * 1024) return mostraNotifica(`File troppo grande (${(file.size / 1024).toFixed(0)}KB). Massimo consentito: ${maxKb}KB.`, 'error');
+            const maxKb = 750;
+            const isImage = file.type && file.type.startsWith('image/');
+
+            if (!isImage && file.size > maxKb * 1024) {
+                return mostraNotifica(`File PDF troppo grande (${(file.size / 1024).toFixed(0)}KB). Massimo consentito: ${maxKb}KB.`, 'error');
+            }
             
-            btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin inline mr-2"></i> Caricamento nel Cloud...';
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin inline mr-2"></i> ${isImage && file.size > 680 * 1024 ? 'Compressione e caricamento...' : 'Caricamento nel Cloud...'}`;
             btn.disabled = true;
             lucide.createIcons();
-            
-            const reader = new FileReader();
-            reader.onload = async (e) => {
-                try {
-                    await addDoc(refs.allegati, {
-                        refId: window.appState.allegatiAperti.idTarget,
-                        collezioneOrigine: window.appState.allegatiAperti.collezione,
-                        nomeFile: file.name,
-                        tipo: file.type || 'application/octet-stream',
-                        dimensione: file.size,
-                        datiBase64: e.target.result,
-                        ts: Date.now()
+
+            try {
+                let nomeFile = file.name;
+                let tipo = file.type || 'application/octet-stream';
+                let dimensione = file.size;
+                let datiBase64 = '';
+                let wasCompressed = false;
+
+                if (isImage && file.size > 680 * 1024) {
+                    const comp = await window.comprimiImmagineAllegato(file, 700 * 1024);
+                    if (comp.sizeBytes > maxKb * 1024) {
+                        mostraNotifica('Impossibile comprimere la foto sotto i 750KB.', 'error');
+                        return;
+                    }
+                    nomeFile = comp.nomeFile;
+                    tipo = comp.tipo;
+                    dimensione = comp.sizeBytes;
+                    datiBase64 = comp.dataUrl;
+                    wasCompressed = true;
+                } else {
+                    datiBase64 = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = (e) => resolve(e.target.result);
+                        reader.onerror = (err) => reject(err);
+                        reader.readAsDataURL(file);
                     });
-                    mostraNotifica('Documento archiviato nel Cloud!', 'success');
-                    input.value = '';
-                    await window.caricaListaAllegati();
-                } catch (err) {
-                    mostraNotifica('Errore durante il salvataggio.', 'error');
-                } finally {
-                    btn.innerHTML = 'Allega e Salva nel Cloud';
-                    btn.disabled = false;
                 }
-            };
-            reader.readAsDataURL(file);
+
+                await addDoc(refs.allegati, {
+                    refId: window.appState.allegatiAperti.idTarget,
+                    collezioneOrigine: window.appState.allegatiAperti.collezione,
+                    nomeFile,
+                    tipo,
+                    dimensione,
+                    datiBase64,
+                    ts: Date.now()
+                });
+
+                if (wasCompressed) {
+                    const origLabel = file.size >= 1024 * 1024
+                        ? `${(file.size / (1024 * 1024)).toFixed(1)}MB`
+                        : `${(file.size / 1024).toFixed(0)}KB`;
+                    mostraNotifica(`Foto compressa (${origLabel} → ${(dimensione / 1024).toFixed(0)}KB) e salvata!`, 'success', 4500);
+                } else {
+                    mostraNotifica('Documento archiviato nel Cloud!', 'success');
+                }
+                input.value = '';
+                await window.caricaListaAllegati();
+            } catch (err) {
+                console.error('Errore allegato:', err);
+                mostraNotifica('Errore durante il salvataggio.', 'error');
+            } finally {
+                btn.innerHTML = 'Allega e Salva nel Cloud';
+                btn.disabled = false;
+            }
         };
 
         window.eliminaAllegato = (id) => {
@@ -3741,7 +4132,7 @@
             mostraNotifica("File scaricato!", "success");
         };
 
-        window.ripristinaListaSpesa = async () => {
+        window.ripristinaListaSpesa = async (proponiScontrino = false) => {
             const daSpostare = (window.appState.dati.cibo_spesa || []).filter(s => s.in_lista);
             if (daSpostare.length === 0) return mostraNotifica("La lista è già vuota", "info");
             
@@ -3758,6 +4149,23 @@
                         });
                     }
                     mostraNotifica("Articoli tornati in dispensa!", "success");
+                    if (proponiScontrino && window.puoModificare('cibo')) {
+                        window.apriModaleHTML('Spesa Chiusa!', `
+                            <div class="text-center py-2 space-y-4">
+                                <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                                    <i data-lucide="receipt" class="w-7 h-7"></i>
+                                </div>
+                                <div>
+                                    <p class="text-sm font-semibold text-slate-800">Tutti gli articoli sono tornati in dispensa.</p>
+                                    <p class="text-xs text-slate-500 mt-1">Vuoi registrare subito lo scontrino in <strong>Spese Supermercato</strong>?</p>
+                                </div>
+                                <div class="flex flex-col sm:flex-row gap-2.5 pt-2">
+                                    <button type="button" onclick="chiudiModale()" class="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 text-slate-600 font-semibold text-sm hover:bg-slate-50 transition-colors">Più tardi</button>
+                                    <button type="button" onclick="apriModaleScontrino()" class="flex-1 py-2.5 px-4 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-sm shadow-sm transition-colors flex items-center justify-center gap-2"><i data-lucide="plus-circle" class="w-4 h-4"></i> Registra scontrino</button>
+                                </div>
+                            </div>
+                        `);
+                    }
                 } catch (e) {
                     console.error(e);
                     mostraNotifica("Errore durante lo spostamento", "error");
@@ -4052,8 +4460,9 @@
             const annoCorrente = oggi.getFullYear();
             const chiaveCorrente = `${annoCorrente}-${String(meseCorrente + 1).padStart(2, '0')}`;
             
-            // Raggruppa le spese per mese (YYYY-MM) e per anno
+            // Raggruppa le spese per mese (YYYY-MM) e per anno (YYYY)
             const totaliMensili = {};
+            const totaliAnnuali = {};
             let totaleGeneraleAnnoCorrente = 0;
 
             speseDb.forEach(s => {
@@ -4062,6 +4471,7 @@
                 if (parti.length < 2) return;
                 const anno = parseInt(parti[0], 10);
                 const mese = parseInt(parti[1], 10) - 1; // 0-11
+                if (isNaN(anno) || isNaN(mese)) return;
                 const chiave = `${parti[0]}-${parti[1]}`;
                 const imp = parseFloat(s.importo || 0);
 
@@ -4080,12 +4490,24 @@
                 totaliMensili[chiave].totale += imp;
                 totaliMensili[chiave].conteggio += 1;
 
+                if (!totaliAnnuali[anno]) {
+                    totaliAnnuali[anno] = {
+                        anno,
+                        totale: 0,
+                        conteggio: 0,
+                        mesiSet: new Set()
+                    };
+                }
+                totaliAnnuali[anno].totale += imp;
+                totaliAnnuali[anno].conteggio += 1;
+                totaliAnnuali[anno].mesiSet.add(chiave);
+
                 if (anno === annoCorrente) {
                     totaleGeneraleAnnoCorrente += imp;
                 }
             });
 
-            // Assicura che il mese corrente sia sempre visibile anche se a 0
+            // Assicura che mese e anno corrente siano sempre presenti nel riepilogo
             if (!totaliMensili[chiaveCorrente]) {
                 const nomeMeseCorr = new Intl.DateTimeFormat('it-IT', { month: 'long' }).format(oggi);
                 totaliMensili[chiaveCorrente] = {
@@ -4097,6 +4519,88 @@
                     conteggio: 0
                 };
             }
+            if (!totaliAnnuali[annoCorrente]) {
+                totaliAnnuali[annoCorrente] = {
+                    anno: annoCorrente,
+                    totale: 0,
+                    conteggio: 0,
+                    mesiSet: new Set()
+                };
+            }
+
+            // Analisi Storica Annuale (media mensile + confronto anno su anno)
+            const statsAnnoCorr = totaliAnnuali[annoCorrente];
+            const mesiAttiviCorr = statsAnnoCorr.mesiSet.size;
+            const mediaMensileCorr = mesiAttiviCorr > 0 ? (statsAnnoCorr.totale / mesiAttiviCorr) : 0;
+            const mediaScontrinoCorr = statsAnnoCorr.conteggio > 0 ? (statsAnnoCorr.totale / statsAnnoCorr.conteggio) : 0;
+
+            const listaAnni = Object.values(totaliAnnuali).sort((a, b) => b.anno - a.anno);
+            const htmlAnalisiAnnuale = `
+                <div class="mb-6 space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Totale ${annoCorrente}</p>
+                            <p class="text-2xl font-black text-slate-800 mt-1">€ ${statsAnnoCorr.totale.toFixed(2)}</p>
+                            <p class="text-xs text-slate-500 mt-0.5">${statsAnnoCorr.conteggio} ${statsAnnoCorr.conteggio === 1 ? 'scontrino' : 'scontrini'} registrati</p>
+                        </div>
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Media Mensile ${annoCorrente}</p>
+                            <p class="text-2xl font-black text-emerald-600 mt-1">€ ${mediaMensileCorr.toFixed(2)}</p>
+                            <p class="text-xs text-slate-500 mt-0.5">${mesiAttiviCorr > 0 ? `Su ${mesiAttiviCorr} ${mesiAttiviCorr === 1 ? 'mese attivo' : 'mesi attivi'}` : 'Nessun mese registrato'}</p>
+                        </div>
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-blue-600">Scontrino Medio ${annoCorrente}</p>
+                            <p class="text-2xl font-black text-blue-600 mt-1">€ ${mediaScontrinoCorr.toFixed(2)}</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Importo medio a spesa</p>
+                        </div>
+                    </div>
+
+                    ${listaAnni.length > 0 ? `
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+                        <div class="bg-slate-50 p-3 border-b border-slate-200 flex items-center justify-between">
+                            <h4 class="font-bold text-slate-700 text-sm flex items-center gap-2"><i data-lucide="trending-up" class="w-4 h-4 text-emerald-600"></i> Confronto Anno su Anno</h4>
+                        </div>
+                        <table class="w-full text-left text-sm min-w-max">
+                            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 text-xs uppercase tracking-wider">
+                                <tr>
+                                    <th class="py-2.5 px-4">Anno</th>
+                                    <th class="py-2.5 px-4 text-center">Scontrini</th>
+                                    <th class="py-2.5 px-4 text-center">Mesi Attivi</th>
+                                    <th class="py-2.5 px-4 text-right">Media Mensile</th>
+                                    <th class="py-2.5 px-4 text-right">Totale Annuo</th>
+                                    <th class="py-2.5 px-4 text-right">Var. vs Anno Prec.</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                ${listaAnni.map(a => {
+                                    const mesiCount = a.mesiSet.size;
+                                    const mediaM = mesiCount > 0 ? (a.totale / mesiCount) : 0;
+                                    const prev = totaliAnnuali[a.anno - 1];
+                                    let varHtml = '<span class="text-slate-400 text-xs">—</span>';
+                                    if (prev && prev.totale > 0) {
+                                        const diffEur = a.totale - prev.totale;
+                                        const diffPerc = (diffEur / prev.totale) * 100;
+                                        const sign = diffEur > 0 ? '+' : '';
+                                        const badgeCls = diffEur <= 0
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : 'bg-orange-100 text-orange-700';
+                                        varHtml = `<span class="inline-block px-2 py-0.5 rounded-md text-xs font-bold ${badgeCls}">${sign}€ ${diffEur.toFixed(2)} (${sign}${diffPerc.toFixed(1)}%)</span>`;
+                                    }
+                                    return `
+                                    <tr class="hover:bg-slate-50 ${a.anno === annoCorrente ? 'bg-emerald-50/30' : ''}">
+                                        <td class="py-2.5 px-4 font-bold text-slate-800">${a.anno} ${a.anno === annoCorrente ? '<span class="ml-1 text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">In corso</span>' : ''}</td>
+                                        <td class="py-2.5 px-4 text-center text-slate-600">${a.conteggio}</td>
+                                        <td class="py-2.5 px-4 text-center text-slate-600">${mesiCount}</td>
+                                        <td class="py-2.5 px-4 text-right font-semibold text-emerald-700">€ ${mediaM.toFixed(2)}</td>
+                                        <td class="py-2.5 px-4 text-right font-bold text-slate-800">€ ${a.totale.toFixed(2)}</td>
+                                        <td class="py-2.5 px-4 text-right">${varHtml}</td>
+                                    </tr>`;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>` : ''}
+                </div>
+            `;
 
             // Ordina i mesi dal più recente al meno recente
             const listaMesi = Object.values(totaliMensili).sort((a, b) => b.chiave.localeCompare(a.chiave));
@@ -4158,6 +4662,7 @@
 
             return `
                 <div class="mt-2">
+                    ${htmlAnalisiAnnuale}
                     <div class="flex items-center justify-between mb-3">
                         <h3 class="text-sm font-bold text-slate-600 uppercase tracking-wider flex items-center gap-2">
                             <i data-lucide="calendar" class="w-4 h-4 text-emerald-600"></i> Riepilogo Totali Mensili

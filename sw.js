@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestionale-family-09.12.2026_10.15';
+const CACHE_NAME = 'gestionale-family-15.12.2026_14.56';
 const LOCAL_ASSETS = [
     './',
     './index.html',
