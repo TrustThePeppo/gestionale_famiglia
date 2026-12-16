@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestionale-family-15.12.2026_14.56';
+const CACHE_NAME = 'gestionale-family-16.12.2026_12.07';
 const LOCAL_ASSETS = [
     './',
     './index.html',
@@ -8,11 +8,11 @@ const LOCAL_ASSETS = [
 
 const EXTERNAL_ASSETS = [
     'https://cdn.tailwindcss.com',
-    'https://unpkg.com/lucide@latest',
+    'https://unpkg.com/lucide@0.500.0/dist/umd/lucide.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js',
     'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap',
     'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js',
-    'https://unpkg.com/html5-qrcode',
+    'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
     'https://unpkg.com/docx@7.8.2/build/index.js',
     'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js',
