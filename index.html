@@ -93,9 +93,14 @@
 
     <div id="app-wrapper" class="flex w-full h-full" style="display: none;">
     <!-- NOTIFICA TOAST -->
-    <div id="toast" class="fixed bottom-6 right-6 left-6 md:left-auto bg-slate-800 text-white px-6 py-3 rounded-lg shadow-xl pointer-events-none z-50 flex items-center gap-3 font-medium text-sm hidden">
-        <i id="toast-icon" data-lucide="info" class="w-5 h-5 flex-shrink-0"></i>
-        <span id="toast-msg">Notifica</span>
+    <div id="toast" class="fixed bottom-6 right-6 left-6 md:left-auto bg-slate-800 text-white px-5 py-3.5 rounded-xl shadow-xl pointer-events-none z-50 flex items-center justify-between gap-3 font-medium text-sm hidden">
+        <div class="flex items-center gap-3 min-w-0">
+            <span id="toast-icon-wrap" class="flex-shrink-0"><i data-lucide="info" class="w-5 h-5"></i></span>
+            <span id="toast-msg" class="leading-snug">Notifica</span>
+        </div>
+        <button type="button" id="toast-close-btn" onclick="chiudiNotifica()" class="hidden text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/15 transition-colors flex-shrink-0" title="Chiudi avviso">
+            <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
     </div>
 
     <!-- MODALE DI CONFERMA PERSONALIZZATA (Sostituisce confirm() bloccato in iframe) -->
@@ -319,7 +324,7 @@
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "16.12.2026_12.07";
+        const CURRENT_APP_VERSION = "16.12.2026_12.28";
         const parseAppVersionTs = (ver) => {
             if (!ver) return 0;
             const m = String(ver).match(/^(\d{2})\.(\d{2})\.(\d{4})_(\d{2})\.(\d{2})$/);
@@ -329,11 +334,7 @@
         const savedVersion = localStorage.getItem('gestionale_version');
         const currentVerTs = parseAppVersionTs(CURRENT_APP_VERSION);
         const savedVerTs = parseAppVersionTs(savedVersion);
-        if (savedVersion && currentVerTs > savedVerTs) {
-            setTimeout(() => {
-                if (window.mostraNotifica) window.mostraNotifica("✨ App aggiornata all'ultima versione di GitHub!", "success", 6000);
-            }, 2000);
-        }
+        let appAppenaAggiornata = Boolean(savedVersion && currentVerTs > savedVerTs);
         if (!savedVersion || currentVerTs >= savedVerTs) {
             localStorage.setItem('gestionale_version', CURRENT_APP_VERSION);
         }
@@ -552,32 +553,68 @@
             }
         };
 
-        // --- SISTEMA DI NOTIFICHE ---
+        // --- SISTEMA DI NOTIFICHE (CON PRIORITÀ E CODA) ---
         let toastTimer = null;
-        window.mostraNotifica = function(messaggio, tipo = 'info', durata = 3000) {
+        let toastPriorityActive = false;
+        const toastQueue = [];
+
+        window.chiudiNotifica = function() {
             const toast = document.getElementById('toast');
-            const icon = document.getElementById('toast-icon');
+            if (toastTimer) {
+                clearTimeout(toastTimer);
+                toastTimer = null;
+            }
+            toastPriorityActive = false;
+            if (toast) {
+                toast.classList.add('hidden');
+                toast.classList.remove('toast-enter');
+            }
+            if (toastQueue.length > 0) {
+                const next = toastQueue.shift();
+                setTimeout(() => window.mostraNotifica(next.messaggio, next.tipo, next.durata, next.opzioni), 180);
+            }
+        };
+
+        window.mostraNotifica = function(messaggio, tipo = 'info', durata = 3000, opzioni = {}) {
+            const { priorita = false, chiudibile = false } = opzioni || {};
+            if (toastPriorityActive && !priorita) {
+                toastQueue.push({ messaggio, tipo, durata, opzioni });
+                return;
+            }
+
+            const toast = document.getElementById('toast');
+            const iconWrap = document.getElementById('toast-icon-wrap');
+            const closeBtn = document.getElementById('toast-close-btn');
+            if (!toast) return;
+
             document.getElementById('toast-msg').innerText = messaggio;
-            
-            toast.className = "fixed bottom-6 right-6 left-6 md:left-auto px-6 py-3 rounded-lg shadow-xl flex items-center gap-3 font-medium text-sm z-50 toast-enter";
-            
+            const pointerClass = chiudibile ? 'pointer-events-auto' : 'pointer-events-none';
+            toast.className = `fixed bottom-6 right-6 left-6 md:left-auto max-w-md px-5 py-3.5 rounded-xl shadow-xl ${pointerClass} flex items-center justify-between gap-3 font-medium text-sm z-50 toast-enter`;
+
+            let iconName = 'info';
             if (tipo === 'success') {
                 toast.classList.add('bg-emerald-600', 'text-white');
-                icon.setAttribute('data-lucide', 'check-circle');
+                iconName = 'check-circle';
             } else if (tipo === 'error') {
                 toast.classList.add('bg-red-600', 'text-white');
-                icon.setAttribute('data-lucide', 'alert-triangle');
+                iconName = 'alert-triangle';
             } else {
                 toast.classList.add('bg-blue-600', 'text-white');
-                icon.setAttribute('data-lucide', 'info');
+                iconName = 'info';
+            }
+
+            if (iconWrap) {
+                iconWrap.innerHTML = `<i data-lucide="${iconName}" class="w-5 h-5"></i>`;
+            }
+            if (closeBtn) {
+                closeBtn.classList.toggle('hidden', !chiudibile);
             }
             lucide.createIcons({ root: toast });
-            
+
+            toastPriorityActive = !!priorita;
             if (toastTimer) clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => { 
-                toast.classList.add('hidden'); 
-                toast.classList.remove('toast-enter');
-                toastTimer = null;
+            toastTimer = setTimeout(() => {
+                window.chiudiNotifica();
             }, durata);
         };
 
@@ -773,7 +810,16 @@
                         lucide.createIcons({ root: btn });
                     }
                     
-                    mostraNotifica(navigator.onLine ? 'Accesso sicuro completato!' : 'Avviato in Modalità Offline', 'success');
+                    if (appAppenaAggiornata) {
+                        appAppenaAggiornata = false;
+                        const verLeggibile = CURRENT_APP_VERSION.replace('_', ' - ');
+                        const msgAgg = navigator.onLine
+                            ? `✨ App aggiornata (${verLeggibile})! Accesso sicuro completato.`
+                            : `✨ App aggiornata (${verLeggibile}) — Modalità Offline`;
+                        mostraNotifica(msgAgg, 'success', 10000, { priorita: true, chiudibile: true });
+                    } else {
+                        mostraNotifica(navigator.onLine ? 'Accesso sicuro completato!' : 'Avviato in Modalità Offline', 'success');
+                    }
                     
                     // Fondamentale: caricaDatiDatabase() viene sempre eseguito anche senza linea
                     caricaDatiDatabase();
