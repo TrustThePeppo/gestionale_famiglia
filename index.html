@@ -34,10 +34,12 @@
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 
     <script>
-        tailwind.config = {
-            theme: {
-                extend: { fontFamily: { sans: ['Inter', 'sans-serif'] } }
-            }
+        if (window.tailwind) {
+            tailwind.config = {
+                theme: {
+                    extend: { fontFamily: { sans: ['Inter', 'sans-serif'] } }
+                }
+            };
         }
     </script>
     <style>
@@ -90,6 +92,47 @@
             </form>
         </div>
     </div>
+
+    <!-- SPLASH DI RIPRISTINO SESSIONE (EVITA FLASH LOGIN A FREDDO OFFLINE) -->
+    <div id="startup-splash" style="display: none; position: fixed; inset: 0; background-color: #0f172a; z-index: 105; align-items: center; justify-content: center; padding: 16px;">
+        <div id="startup-splash-box" style="background: #ffffff; border-radius: 16px; padding: 28px 24px; width: 100%; max-width: 360px; text-align: center; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.25);">
+            <div style="width: 44px; height: 44px; border: 4px solid #e2e8f0; border-top-color: #2563eb; border-radius: 50%; margin: 0 auto 14px; animation: spinBoot 0.8s linear infinite;"></div>
+            <h2 style="font-size: 18px; font-weight: 700; color: #1e293b; margin: 0 0 6px;">Gestionale Famiglia</h2>
+            <p id="startup-splash-text" style="font-size: 13px; color: #64748b; margin: 0;">Ripristino sessione in corso...</p>
+        </div>
+    </div>
+    <style>@keyframes spinBoot { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }</style>
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('gestionale_session_hint') === '1') {
+                    var ls = document.getElementById('login-screen');
+                    var sp = document.getElementById('startup-splash');
+                    var st = document.getElementById('startup-splash-text');
+                    if (ls) ls.style.display = 'none';
+                    if (sp) sp.style.display = 'flex';
+                    if (st && navigator.onLine === false) {
+                        st.textContent = 'Avvio in modalità offline...';
+                    }
+                    window.__appBootWatchdog = setTimeout(function () {
+                        if (!window.__appBooted) {
+                            var box = document.getElementById('startup-splash-box');
+                            if (box) {
+                                box.innerHTML =
+                                    '<div style="font-size:32px;margin-bottom:10px;">📡</div>' +
+                                    '<h2 style="font-size:17px;font-weight:700;color:#1e293b;margin:0 0 8px;">Avvio offline non completato</h2>' +
+                                    '<p style="font-size:13px;color:#64748b;margin:0 0 18px;line-height:1.5;">Alcuni moduli necessari per l\'avvio a freddo non erano ancora salvati in cache. Connettiti un attimo a internet e ricarica l\'app una volta.</p>' +
+                                    '<div style="display:flex;gap:8px;justify-content:center;">' +
+                                    '<button type="button" onclick="location.reload()" style="background:#2563eb;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;">Riprova</button>' +
+                                    '<button type="button" onclick="document.getElementById(\'startup-splash\').style.display=\'none\';var l=document.getElementById(\'login-screen\');if(l){l.style.display=\'flex\';l.classList.remove(\'hidden\');}" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;padding:10px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;">Vai al Login</button>' +
+                                    '</div>';
+                            }
+                        }
+                    }, 7000);
+                }
+            } catch (e) {}
+        })();
+    </script>
 
     <div id="app-wrapper" class="flex w-full h-full" style="display: none;">
     <!-- NOTIFICA TOAST -->
@@ -324,7 +367,7 @@
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "16.12.2026_12.28";
+        const CURRENT_APP_VERSION = "16.12.2026_19.11";
         const parseAppVersionTs = (ver) => {
             if (!ver) return 0;
             const m = String(ver).match(/^(\d{2})\.(\d{2})\.(\d{4})_(\d{2})\.(\d{2})$/);
@@ -695,6 +738,7 @@
         };
 
         window.esciDalGestionale = async () => {
+            try { localStorage.removeItem('gestionale_session_hint'); } catch (e) {}
             try { 
                 await signOut(auth);
                 location.reload(); 
@@ -704,15 +748,43 @@
             }
         };
 
+        // Helper SHA-256 compatibile anche se CryptoJS non fosse in cache (usa Web Crypto nativo su HTTPS)
+        async function verificaHashSuperAdmin(email, cachedRole) {
+            const TARGET_HASH = '37b2fb4aabb55fb5c52c8d7f742498b0258b10bf936e69a98de6bbf30dac7486';
+            if (typeof CryptoJS !== 'undefined') {
+                return CryptoJS.SHA256(email).toString() === TARGET_HASH;
+            }
+            try {
+                if (window.crypto && window.crypto.subtle) {
+                    const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(email));
+                    const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+                    return hex === TARGET_HASH;
+                }
+            } catch (e) {}
+            return cachedRole === 'admin';
+        }
+
         // --- INIZIALIZZAZIONE SICURA (OFFLINE-FIRST) ---
         function avviaApp() {
             onAuthStateChanged(auth, async (user) => {
+                window.__appBooted = true;
+                if (window.__appBootWatchdog) {
+                    clearTimeout(window.__appBootWatchdog);
+                    window.__appBootWatchdog = null;
+                }
+                const splash = document.getElementById('startup-splash');
+                if (splash) splash.style.display = 'none';
+
                 const loginScreen = document.getElementById('login-screen');
                 const wrapper = document.getElementById('app-wrapper');
                 
                 if (user) {
-                    loginScreen.classList.add('hidden');
-                    loginScreen.classList.remove('flex');
+                    try { localStorage.setItem('gestionale_session_hint', '1'); } catch (e) {}
+                    if (loginScreen) {
+                        loginScreen.classList.add('hidden');
+                        loginScreen.classList.remove('flex');
+                        loginScreen.style.display = 'none';
+                    }
                     if (wrapper) wrapper.style.display = '';
                     
                     const sanitizedEmail = user.email.replace(/\./g, '_');
@@ -724,8 +796,14 @@
                         fbUpdateDoc(userRef, { ultima_sessione: Date.now() }).catch(() => {});
                     }
                     
+                    let cachedRole = null;
+                    try {
+                        const tmpSaved = localStorage.getItem(localProfileKey);
+                        if (tmpSaved) cachedRole = JSON.parse(tmpSaved)?.ruolo || null;
+                    } catch (e) {}
+
                     // Sicurezza: identifichiamo il Super Admin tramite Hash irreversibile (SHA-256)
-                    const isSuperAdmin = (typeof CryptoJS !== 'undefined') && CryptoJS.SHA256(user.email).toString() === '37b2fb4aabb55fb5c52c8d7f742498b0258b10bf936e69a98de6bbf30dac7486';
+                    const isSuperAdmin = await verificaHashSuperAdmin(user.email, cachedRole);
                     
                     if (isSuperAdmin) {
                         ADMIN_EMAIL = user.email;
@@ -824,9 +902,13 @@
                     // Fondamentale: caricaDatiDatabase() viene sempre eseguito anche senza linea
                     caricaDatiDatabase();
                 } else {
+                    try { localStorage.removeItem('gestionale_session_hint'); } catch (e) {}
                     rimuoviListenerDatabase();
-                    loginScreen.classList.remove('hidden');
-                    loginScreen.classList.add('flex');
+                    if (loginScreen) {
+                        loginScreen.style.display = '';
+                        loginScreen.classList.remove('hidden');
+                        loginScreen.classList.add('flex');
+                    }
                     if (wrapper) wrapper.style.display = 'none';
                 }
             });
@@ -5854,10 +5936,18 @@
         };
 
 
-        // Registrazione Service Worker per il supporto Offline
+        // Registrazione Service Worker per il supporto Offline + auto-riparazione cache critica
+        const richiediVerificaCacheOffline = () => {
+            if (!('serviceWorker' in navigator) || !navigator.onLine) return;
+            navigator.serviceWorker.ready.then(reg => {
+                if (reg.active) reg.active.postMessage({ type: 'WARM_CACHE' });
+            }).catch(() => {});
+        };
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js').catch(err => console.log('SW fallito:', err));
+                navigator.serviceWorker.register('sw.js')
+                    .then(() => richiediVerificaCacheOffline())
+                    .catch(err => console.log('SW fallito:', err));
             });
         }
 
@@ -5878,6 +5968,7 @@
 
         window.addEventListener('online', () => {
             window.aggiornaStatoRete();
+            richiediVerificaCacheOffline();
             mostraNotifica("Connessione ripristinata. Sincronizzazione in corso...", "success");
         });
         
