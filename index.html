@@ -118,10 +118,15 @@
                         if (!window.__appBooted) {
                             var box = document.getElementById('startup-splash-box');
                             if (box) {
+                                var isOffline = (navigator.onLine === false);
+                                var titoloErr = isOffline ? 'Avvio offline non completato' : 'Avvio non completato';
+                                var testoErr = isOffline
+                                    ? 'Alcuni moduli necessari per l\'avvio a freddo non erano ancora salvati in cache. Connettiti un attimo a internet e ricarica l\'app una volta.'
+                                    : 'Il caricamento dell\'app sta impiegando troppo tempo (possibile cache vecchia o rete lenta). Premi Riprova per ricaricare.';
                                 box.innerHTML =
-                                    '<div style="font-size:32px;margin-bottom:10px;">📡</div>' +
-                                    '<h2 style="font-size:17px;font-weight:700;color:#1e293b;margin:0 0 8px;">Avvio offline non completato</h2>' +
-                                    '<p style="font-size:13px;color:#64748b;margin:0 0 18px;line-height:1.5;">Alcuni moduli necessari per l\'avvio a freddo non erano ancora salvati in cache. Connettiti un attimo a internet e ricarica l\'app una volta.</p>' +
+                                    '<div style="font-size:32px;margin-bottom:10px;">' + (isOffline ? '📡' : '⚠️') + '</div>' +
+                                    '<h2 style="font-size:17px;font-weight:700;color:#1e293b;margin:0 0 8px;">' + titoloErr + '</h2>' +
+                                    '<p style="font-size:13px;color:#64748b;margin:0 0 18px;line-height:1.5;">' + testoErr + '</p>' +
                                     '<div style="display:flex;gap:8px;justify-content:center;">' +
                                     '<button type="button" onclick="location.reload()" style="background:#2563eb;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;">Riprova</button>' +
                                     '<button type="button" onclick="document.getElementById(\'startup-splash\').style.display=\'none\';var l=document.getElementById(\'login-screen\');if(l){l.style.display=\'flex\';l.classList.remove(\'hidden\');}" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;padding:10px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;">Vai al Login</button>' +
@@ -368,7 +373,7 @@
         import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, getDocFromServer, getDocsFromServer, setDoc as fbSetDoc, query, orderBy, limit, enableNetwork } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "19.12.2026_12.30";
+        const CURRENT_APP_VERSION = "19.12.2026_12.40";
         const parseAppVersionTs = (ver) => {
             if (!ver) return 0;
             const m = String(ver).match(/^(\d{2})\.(\d{2})\.(\d{4})_(\d{2})\.(\d{2})$/);
@@ -2725,7 +2730,7 @@
                     `File locali PWA: <strong>${localOk}/${localCrit.length}</strong>`,
                     `Moduli ES Firebase (CORS validi): <strong>${esmOk}/${esmCrit.length}</strong>${esmOpaque > 0 ? ` <span class="text-red-600 font-bold">(${esmOpaque} opachi!)</span>` : ''}`,
                     `Asset UI critici (Tailwind/Lucide/CryptoJS): <strong>${uiOk}/${uiCrit.length}</strong>`,
-                    missingItems.length > 0 ? `<span class="text-red-600">Mancanti: ${window.escapeStr(missingItems.join(', '))}</span>` : 'Tutti i moduli critici sono pronti per l'avvio senza rete.'
+                    missingItems.length > 0 ? `<span class="text-red-600">Mancanti: ${window.escapeStr(missingItems.join(', '))}</span>` : "Tutti i moduli critici sono pronti per l'avvio senza rete."
                 ]
             });
 
