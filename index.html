@@ -292,6 +292,7 @@
                             <li><button onclick="cambiaVista('admin', 'Sessioni', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Sessioni Attive</button></li>
                             <li><button onclick="cambiaVista('admin', 'Audit Log', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Audit Log</button></li>
                             <li><button onclick="cambiaVista('admin', 'Backup & Ripristino', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Backup &amp; Ripristino</button></li>
+                            <li><button onclick="cambiaVista('admin', 'Diagnostica', this)" class="w-full flex items-center px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-sm text-left transition-colors menu-btn"><span class="w-1.5 h-1.5 rounded-full bg-slate-500 mr-3 flex-shrink-0"></span>Diagnostica Sistema</button></li>
                         </ul>
                     </li>
                 </ul>
@@ -364,10 +365,10 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, browserLocalPersistence, updatePassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, getDocsFromServer, setDoc as fbSetDoc, query, orderBy, limit, enableNetwork } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, getDocFromServer, getDocsFromServer, setDoc as fbSetDoc, query, orderBy, limit, enableNetwork } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "19.12.2026_10.54";
+        const CURRENT_APP_VERSION = "19.12.2026_12.30";
         const parseAppVersionTs = (ver) => {
             if (!ver) return 0;
             const m = String(ver).match(/^(\d{2})\.(\d{2})\.(\d{4})_(\d{2})\.(\d{2})$/);
@@ -1104,8 +1105,8 @@
                 activeUnsubscribes.push(onSnapshot(refs.utenti, (snap) => {
                     window.appState.dati.utenti = [];
                     snap.forEach(d => window.appState.dati.utenti.push({ id: d.id, ...d.data() }));
-                    if (window.appState.vistaAttuale === 'admin') scheduleRender();
-                }));
+                    if (window.appState.vistaAttuale === 'admin' && (window.appState.sottoCategoria === 'Utenti' || window.appState.sottoCategoria === 'Sessioni')) scheduleRender();
+                }, (err) => console.error("Errore lettura utenti:", err)));
                 
                 refs.audit_logs = collection(db, 'artifacts', APP_ID, 'audit_logs');
                 const qLogs = query(refs.audit_logs, orderBy('ts', 'desc'), limit(100));
@@ -1113,7 +1114,7 @@
                     window.appState.dati.audit_logs = [];
                     snap.forEach(d => window.appState.dati.audit_logs.push({ id: d.id, ...d.data() }));
                     if (window.appState.vistaAttuale === 'admin' && window.appState.sottoCategoria === 'Audit Log') scheduleRender();
-                }));
+                }, (err) => console.error("Errore lettura audit_logs:", err)));
             }
 
             refs.cibo_spesa = collection(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa');
@@ -1131,37 +1132,40 @@
                 window.appState.dati.cibo_menu = [];
                 snap.forEach(d => window.appState.dati.cibo_menu.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Menu Settimanale') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura cibo_menu:", err)));
             activeUnsubscribes.push(onSnapshot(refs.cibo_ricette, (snap) => {
                 window.appState.dati.cibo_ricette = [];
                 snap.forEach(d => window.appState.dati.cibo_ricette.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Ricette') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura cibo_ricette:", err)));
             activeUnsubscribes.push(onSnapshot(refs.cibo_menu_salvati, (snap) => {
                 window.appState.dati.cibo_menu_salvati = [];
                 snap.forEach(d => window.appState.dati.cibo_menu_salvati.push({ id: d.id, ...d.data() }));
-            }));
+                if (document.getElementById('lista-menu-salvati-target') && window.renderListaMenuSalvati) {
+                    window.renderListaMenuSalvati();
+                }
+            }, (err) => console.error("Errore lettura cibo_menu_salvati:", err)));
             
             activeUnsubscribes.push(onSnapshot(refs.spese_supermercato, (snap) => {
                 window.appState.dati.spese_supermercato = [];
                 snap.forEach(d => window.appState.dati.spese_supermercato.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Spese Supermercato') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura spese_supermercato:", err)));
             activeUnsubscribes.push(onSnapshot(refs.detersivi, (snap) => {
                 window.appState.dati.detersivi = [];
                 snap.forEach(d => window.appState.dati.detersivi.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Detersivi') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura detersivi:", err)));
             activeUnsubscribes.push(onSnapshot(refs.tessere, (snap) => {
                 window.appState.dati.tessere = [];
                 snap.forEach(d => window.appState.dati.tessere.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'tessere') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura tessere:", err)));
             activeUnsubscribes.push(onSnapshot(refs.calendario, (snap) => {
                 window.appState.dati.calendario = [];
                 snap.forEach(d => window.appState.dati.calendario.push({ id: d.id, ...d.data() }));
                 if(window.appState.vistaAttuale === 'calendario' || window.appState.vistaAttuale === 'dashboard') scheduleRender();
-            }));
+            }, (err) => console.error("Errore lettura calendario:", err)));
 
             refs.note = collection(db, 'artifacts', APP_ID, 'users', currentUserId, 'note');
             activeUnsubscribes.push(onSnapshot(refs.note, (snap) => {
@@ -1377,7 +1381,11 @@
             }
             else if (window.appState.vistaAttuale === 'admin') {
                 container.innerHTML = creaHtmlAmministrazione();
-                
+                if (window.appState.sottoCategoria === 'Diagnostica') {
+                    setTimeout(() => {
+                        if (window.eseguiDiagnosticaSistema) window.eseguiDiagnosticaSistema();
+                    }, 30);
+                }
             }
             else if (window.appState.vistaAttuale === 'tessere') {
                 actions.innerHTML = puoModificare("tessere") ? `<button onclick="apriModaleTessera()" class="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> Aggiungi Tessera</button>` : "";
@@ -2542,6 +2550,30 @@
                     </div>
                 </div>
                 `;
+            } else if (sub === 'Diagnostica') {
+                icon = 'cpu';
+                title = 'Diagnostica Sistema';
+                content = `
+                <div class="bg-blue-50 border-l-4 border-blue-600 p-4 rounded-r-lg mb-6 text-sm text-blue-900 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <strong>Controllo Reale sul Dispositivo (Sola Lettura):</strong> Verifica in diretta Service Worker, cache offline dei moduli Firebase, canale live di <em>Spesa live</em>, librerie caricate e coerenza dei dati senza modificare alcun record.
+                    </div>
+                    <div class="flex flex-wrap gap-2 flex-shrink-0">
+                        <button type="button" onclick="eseguiDiagnosticaSistema()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Riesegui Test
+                        </button>
+                        <button type="button" onclick="riparaCacheOfflineDaDiagnostica()" class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i> Ripara Cache Offline
+                        </button>
+                    </div>
+                </div>
+                <div id="diagnostica-risultati" class="space-y-4">
+                    <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400">
+                        <i data-lucide="loader-2" class="w-7 h-7 animate-spin mx-auto mb-2 text-blue-500"></i>
+                        <p class="text-sm font-medium">Esecuzione controlli diagnostici sul dispositivo...</p>
+                    </div>
+                </div>
+                `;
             } else {
                 content = `
                     <div class="flex flex-col items-center justify-center py-20 text-slate-400 text-center bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -2559,6 +2591,263 @@
             </div>
             ${content}
             `;
+        };
+
+        // --- DIAGNOSTICA SISTEMA (SOLA LETTURA, SOLO SUPER ADMIN) ---
+        window.riparaCacheOfflineDaDiagnostica = async () => {
+            if (!auth.currentUser || auth.currentUser.email !== ADMIN_EMAIL) {
+                return mostraNotifica("Operazione riservata all'Amministratore.", "error");
+            }
+            if (!navigator.onLine) {
+                return mostraNotifica("Connettiti a internet per riparare la cache offline.", "error");
+            }
+            if (!('serviceWorker' in navigator)) {
+                return mostraNotifica("Service Worker non supportato su questo browser.", "error");
+            }
+            try {
+                mostraNotifica("Verifica e aggiornamento cache offline in corso...", "info", 3500);
+                const reg = await navigator.serviceWorker.ready;
+                if (reg && reg.active) {
+                    reg.active.postMessage({ type: 'WARM_CACHE' });
+                }
+                setTimeout(() => {
+                    if (window.eseguiDiagnosticaSistema) window.eseguiDiagnosticaSistema();
+                    mostraNotifica("Cache offline verificata!", "success", 2500);
+                }, 2500);
+            } catch (err) {
+                console.error("Errore riparazione cache:", err);
+                mostraNotifica("Errore durante l'aggiornamento cache.", "error");
+            }
+        };
+
+        window.eseguiDiagnosticaSistema = async () => {
+            if (!auth.currentUser || auth.currentUser.email !== ADMIN_EMAIL) return;
+            const target = document.getElementById('diagnostica-risultati');
+            if (!target) return;
+
+            const badge = (stato, testo) => {
+                const map = {
+                    ok: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                    warn: 'bg-amber-100 text-amber-800 border-amber-200',
+                    err: 'bg-red-100 text-red-800 border-red-200'
+                };
+                return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${map[stato] || map.warn}">${window.escapeStr(testo)}</span>`;
+            };
+
+            const results = [];
+
+            // 1. Versione App, Ambiente e Service Worker
+            const expectedCacheName = 'gestionale-family-' + CURRENT_APP_VERSION;
+            const hasSw = 'serviceWorker' in navigator;
+            let swActive = false;
+            let swState = 'Non supportato';
+            let cacheNames = [];
+            let hasExpectedCache = false;
+            if (hasSw) {
+                try {
+                    const reg = await navigator.serviceWorker.getRegistration();
+                    if (navigator.serviceWorker.controller) {
+                        swActive = true;
+                        swState = 'Attivo e controlla la pagina';
+                    } else if (reg && reg.active) {
+                        swState = 'Registrato (ricarica la pagina una volta)';
+                    } else {
+                        swState = 'Non ancora attivo';
+                    }
+                } catch (e) {
+                    swState = 'Errore lettura SW';
+                }
+            }
+            if ('caches' in window) {
+                try {
+                    cacheNames = await caches.keys();
+                    hasExpectedCache = cacheNames.includes(expectedCacheName);
+                } catch (e) {}
+            }
+            results.push({
+                titolo: '1. App & Service Worker',
+                stato: (swActive && hasExpectedCache) ? 'ok' : 'warn',
+                badgeText: (swActive && hasExpectedCache) ? 'ALLINEATO' : 'VERIFICA',
+                dettagli: [
+                    `Versione App: <strong>${window.escapeStr(CURRENT_APP_VERSION.replace('_', ' - '))}</strong>`,
+                    `Modalità: <strong>${isMobileOrStandalone ? 'Mobile / PWA (SingleTab forceOwnership)' : 'Desktop (MultiTab)'}</strong>`,
+                    `Service Worker: <strong>${window.escapeStr(swState)}</strong>`,
+                    `Cache attesa (<code>${window.escapeStr(expectedCacheName)}</code>): <strong>${hasExpectedCache ? 'Presente' : 'Assente (' + (cacheNames.join(', ') || 'nessuna') + ')'}</strong>`
+                ]
+            });
+
+            // 2. Cache Offline Critica (Avvio a Freddo)
+            const localCrit = ['./index.html', './manifest.json', './icona-app.jpg'];
+            const esmCrit = [
+                'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js',
+                'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js',
+                'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js'
+            ];
+            const uiCrit = [
+                'https://cdn.tailwindcss.com',
+                'https://unpkg.com/lucide@0.500.0/dist/umd/lucide.min.js',
+                'https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js'
+            ];
+            let localOk = 0, esmOk = 0, esmOpaque = 0, uiOk = 0;
+            const missingItems = [];
+            if ('caches' in window) {
+                try {
+                    const cacheObj = hasExpectedCache ? await caches.open(expectedCacheName) : null;
+                    const matchUrl = async (u) => {
+                        if (cacheObj) {
+                            const r = await cacheObj.match(u, { ignoreVary: true });
+                            if (r) return r;
+                        }
+                        return await caches.match(u, { ignoreVary: true });
+                    };
+                    for (const u of localCrit) {
+                        const r = await matchUrl(u);
+                        if (r) localOk++; else missingItems.push(u);
+                    }
+                    for (const u of esmCrit) {
+                        const r = await matchUrl(u);
+                        if (r && r.ok && r.type !== 'opaque') esmOk++;
+                        else if (r && r.type === 'opaque') { esmOpaque++; missingItems.push(u.split('/').pop() + ' (opaco!)'); }
+                        else missingItems.push(u.split('/').pop());
+                    }
+                    for (const u of uiCrit) {
+                        const r = await matchUrl(u);
+                        if (r) uiOk++; else missingItems.push(u.split('/').pop() || u);
+                    }
+                } catch (e) {}
+            }
+            const offlineReady = (localOk === localCrit.length && esmOk === esmCrit.length && esmOpaque === 0);
+            results.push({
+                titolo: '2. Cache Offline (Avvio a Freddo)',
+                stato: offlineReady ? (uiOk === uiCrit.length ? 'ok' : 'warn') : 'err',
+                badgeText: offlineReady ? 'PRONTO OFFLINE' : 'INCOMPLETA',
+                dettagli: [
+                    `File locali PWA: <strong>${localOk}/${localCrit.length}</strong>`,
+                    `Moduli ES Firebase (CORS validi): <strong>${esmOk}/${esmCrit.length}</strong>${esmOpaque > 0 ? ` <span class="text-red-600 font-bold">(${esmOpaque} opachi!)</span>` : ''}`,
+                    `Asset UI critici (Tailwind/Lucide/CryptoJS): <strong>${uiOk}/${uiCrit.length}</strong>`,
+                    missingItems.length > 0 ? `<span class="text-red-600">Mancanti: ${window.escapeStr(missingItems.join(', '))}</span>` : 'Tutti i moduli critici sono pronti per l'avvio senza rete.'
+                ]
+            });
+
+            // 3. Canale Live Firestore & Spesa Live
+            const spesaMeta = window.appState.spesaLiveMeta || {};
+            const totalListeners = activeUnsubscribes.length + (unsubscribeSpesa ? 1 : 0);
+            let pingText = 'Offline (nessuna rete)';
+            let pingOk = false;
+            if (navigator.onLine && auth.currentUser) {
+                const t0 = performance.now();
+                try {
+                    const mySan = auth.currentUser.email.replace(/\./g, '_');
+                    await Promise.race([
+                        getDocFromServer(doc(db, 'artifacts', APP_ID, 'utenti', mySan)),
+                        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))
+                    ]);
+                    const ms = Math.round(performance.now() - t0);
+                    pingText = `Connesso (${ms} ms)`;
+                    pingOk = true;
+                } catch (e) {
+                    pingText = 'Server non raggiungibile / timeout';
+                }
+            }
+            const liveState = !navigator.onLine ? 'warn' : (pingOk && !spesaMeta.fromCache && unsubscribeSpesa ? 'ok' : 'warn');
+            const liveBadge = !navigator.onLine ? 'OFFLINE' : (liveState === 'ok' ? 'LIVE ATTIVO' : 'CACHE / LENTO');
+            results.push({
+                titolo: '3. Canale Live Firestore & Spesa Live',
+                stato: liveState,
+                badgeText: liveBadge,
+                dettagli: [
+                    `Rete dispositivo: <strong>${navigator.onLine ? 'Online' : 'Offline'}</strong> • Ping server: <strong>${window.escapeStr(pingText)}</strong>`,
+                    `Listener attivi in memoria: <strong>${totalListeners}</strong> (Spesa live dedicato: <strong>${unsubscribeSpesa ? 'Attivo' : 'Spento'}</strong>)`,
+                    `Stato Spesa live: <strong>${spesaMeta.fromCache ? 'Da cache locale' : 'Sincronizzato dal server'}</strong> • Scritture in coda: <strong>${spesaMeta.hasPendingWrites ? 'Sì' : 'No'}</strong>`,
+                    `Ultimo sync server Spesa live: <strong>${spesaMeta.lastSyncTs ? window.formattaDataOraIT(spesaMeta.lastSyncTs) : 'Non ancora ricevuto'}</strong>`
+                ]
+            });
+
+            // 4. Sessione, Permessi & Coerenza Allegati
+            const mySan = auth.currentUser ? auth.currentUser.email.replace(/\./g, '_') : '';
+            const hasSessionHint = localStorage.getItem('gestionale_session_hint') === '1';
+            const hasLocalProfile = mySan ? !!localStorage.getItem('gestionale_profilo_' + mySan) : false;
+            const allegatiTotali = (window.appState.dati.allegati || []).length;
+            const allegatiMappati = Object.values(window.appState.allegatiCountMap || {}).reduce((a, b) => a + b, 0);
+            const mapCoerente = allegatiTotali === allegatiMappati;
+            results.push({
+                titolo: '4. Sessione, Sicurezza & Integrità Locale',
+                stato: (hasSessionHint && hasLocalProfile && mapCoerente) ? 'ok' : 'warn',
+                badgeText: (hasSessionHint && hasLocalProfile && mapCoerente) ? 'OK' : 'CONTROLLA',
+                dettagli: [
+                    `Utente autenticato: <strong>${window.escapeStr(auth.currentUser?.email || '-')}</strong> (Super Admin: <strong>${auth.currentUser?.email === ADMIN_EMAIL ? 'Sì' : 'No'}</strong>)`,
+                    `Flag anti-login offline (<code>session_hint</code>): <strong>${hasSessionHint ? 'Attivo' : 'Assente'}</strong> • Profilo locale: <strong>${hasLocalProfile ? 'Salvato' : 'Assente'}</strong>`,
+                    `Indice allegati (<code>allegatiCountMap</code>): <strong>${allegatiMappati}/${allegatiTotali}</strong> (${mapCoerente ? 'coerente al 100%' : 'disallineato'})`
+                ]
+            });
+
+            // 5. Librerie Runtime (inclusi script defer)
+            const libs = [
+                ['Tailwind CSS', typeof window.tailwind !== 'undefined'],
+                ['Lucide Icons', typeof window.lucide !== 'undefined'],
+                ['CryptoJS (AES/SHA)', typeof window.CryptoJS !== 'undefined'],
+                ['JsBarcode (Tessere)', typeof window.JsBarcode !== 'undefined'],
+                ['Html5Qrcode (Scanner)', typeof window.Html5Qrcode !== 'undefined'],
+                ['docx.js (Word)', typeof window.docx !== 'undefined'],
+                ['jsPDF (PDF)', Boolean(window.jspdf && window.jspdf.jsPDF)],
+                ['jsPDF AutoTable', Boolean(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable)]
+            ];
+            const libsLoaded = libs.filter(x => x[1]).length;
+            results.push({
+                titolo: '5. Librerie Esterne & Moduli Differiti (defer)',
+                stato: libsLoaded === libs.length ? 'ok' : 'warn',
+                badgeText: `${libsLoaded}/${libs.length} PRONTE`,
+                dettagli: [
+                    libs.map(([n, ok]) => `<span class="inline-block mr-2 mb-1 px-2 py-0.5 rounded text-[11px] font-semibold ${ok ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}">${ok ? '✓' : '✗'} ${n}</span>`).join('')
+                ]
+            });
+
+            // 6. Conteggio Record Caricati in Memoria
+            const allCols = [...BACKUP_USER_COLLECTIONS, 'utenti', 'audit_logs'];
+            const totalRecords = allCols.reduce((sum, c) => sum + ((window.appState.dati[c] || []).length), 0);
+
+            const okCount = results.filter(r => r.stato === 'ok').length;
+            const errCount = results.filter(r => r.stato === 'err').length;
+            const summaryCls = errCount > 0 ? 'bg-red-50 border-red-200 text-red-900' : (okCount === results.length ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900');
+
+            target.innerHTML = `
+                <div class="rounded-xl border p-4 ${summaryCls} flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="font-bold text-sm">
+                        ${errCount > 0 ? `Rilevati ${errCount} problemi da sistemare` : (okCount === results.length ? 'Tutti i 5 controlli di sistema sono superati!' : `${okCount}/${results.length} controlli verdi (nessun errore critico)`)}
+                    </div>
+                    <span class="text-xs font-mono opacity-80">Eseguito il ${window.formattaDataOraIT(Date.now())}</span>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    ${results.map(r => `
+                        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                            <div class="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-100">
+                                <h4 class="font-bold text-slate-800 text-sm">${r.titolo}</h4>
+                                ${badge(r.stato, r.badgeText)}
+                            </div>
+                            <ul class="space-y-1.5 text-xs text-slate-600">
+                                ${r.dettagli.map(d => `<li>${d}</li>`).join('')}
+                            </ul>
+                        </div>
+                    `).join('')}
+                </div>
+
+                <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                    <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                        <h4 class="font-bold text-slate-800 text-sm">6. Record Caricati in Memoria (${totalRecords} totali)</h4>
+                        ${badge('ok', `${allCols.length} COLLEZIONI`)}
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-xs">
+                        ${allCols.map(c => `
+                            <div class="bg-slate-50 border border-slate-200 rounded-lg p-2 flex items-center justify-between">
+                                <span class="text-slate-600 truncate pr-1" title="${c}">${c}</span>
+                                <span class="font-bold text-slate-800">${(window.appState.dati[c] || []).length}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+            lucide.createIcons({ root: target });
         };
 
         // --- BACKUP CIFRATO AES-256 E RIPRISTINO (SOLO ADMIN) ---
@@ -5413,15 +5702,15 @@
             }
         };
 
-        window.apriModaleCaricaMenu = () => {
-            const menuSalvati = window.appState.dati.cibo_menu_salvati || [];
-            
-            let htmlLista = '';
+        window.renderListaMenuSalvati = () => {
+            const target = document.getElementById('lista-menu-salvati-target');
+            if (!target) return;
+            const menuSalvati = [...(window.appState.dati.cibo_menu_salvati || [])];
             if (menuSalvati.length === 0) {
-                htmlLista = '<p class="text-sm text-slate-500 text-center py-6">Nessun modello salvato precedentemente.</p>';
+                target.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">Nessun modello salvato precedentemente.</p>';
             } else {
-                menuSalvati.sort((a,b) => b.ts - a.ts);
-                htmlLista = '<div class="space-y-2 max-h-64 overflow-y-auto pr-1">' + menuSalvati.map(m => `
+                menuSalvati.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+                target.innerHTML = '<div class="space-y-2 max-h-64 overflow-y-auto pr-1">' + menuSalvati.map(m => `
                     <div class="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-lg">
                         <div class="font-semibold text-slate-700 text-sm truncate pr-2">${window.escapeStr(m.nome)}</div>
                         <div class="flex gap-1.5 flex-shrink-0">
@@ -5431,11 +5720,15 @@
                     </div>
                 `).join('') + '</div>';
             }
+            lucide.createIcons({ root: target });
+        };
 
+        window.apriModaleCaricaMenu = () => {
             apriModaleHTML('I Miei Menu Salvati', `
                 <div class="mb-3 text-xs text-amber-600 bg-amber-50 p-2 rounded border border-amber-100"><i data-lucide="alert-triangle" class="w-3.5 h-3.5 inline mr-1 -mt-0.5"></i>Attenzione: caricando un modello sovrascriverai tutto il menu che stai scrivendo ora.</div>
-                ${htmlLista}
+                <div id="lista-menu-salvati-target"></div>
             `);
+            window.renderListaMenuSalvati();
         };
 
         window.caricaMenuSalvato = async (idMenu) => {
