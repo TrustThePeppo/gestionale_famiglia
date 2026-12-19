@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestionale-family-16.12.2026_19.11';
+const CACHE_NAME = 'gestionale-family-19.12.2026_10.54';
 const LOCAL_ASSETS = [
     './',
     './index.html',
@@ -190,6 +190,7 @@ self.addEventListener('fetch', (event) => {
     if (url.includes('firestore.googleapis.com')) return;
     if (url.includes('identitytoolkit.googleapis.com')) return;
     if (url.includes('securetoken.googleapis.com')) return;
+    if (url.includes('firebaseinstallations.googleapis.com')) return;
 
     const isSameOrigin = url.startsWith(self.location.origin);
     if (isSameOrigin && url.endsWith('/sw.js')) return;

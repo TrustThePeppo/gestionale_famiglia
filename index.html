@@ -364,10 +364,10 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, browserLocalPersistence, updatePassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, setDoc as fbSetDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, persistentMultipleTabManager, collection, onSnapshot, addDoc as fbAddDoc, deleteDoc as fbDeleteDoc, doc, updateDoc as fbUpdateDoc, getDoc, getDocFromCache, getDocsFromServer, setDoc as fbSetDoc, query, orderBy, limit, enableNetwork } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         
-        const CURRENT_APP_VERSION = "16.12.2026_19.11";
+        const CURRENT_APP_VERSION = "19.12.2026_10.54";
         const parseAppVersionTs = (ver) => {
             if (!ver) return 0;
             const m = String(ver).match(/^(\d{2})\.(\d{2})\.(\d{4})_(\d{2})\.(\d{2})$/);
@@ -384,8 +384,18 @@
         const vDisplay = document.getElementById('app-version-display');
         if (vDisplay) vDisplay.innerText = CURRENT_APP_VERSION.replace('_', ' - ');
 
-        // Inizializza Icone Iniziali (con fallback sicuro offline)
-        const lucide = window.lucide || { createIcons: () => {} };
+        // Inizializza Icone Iniziali (con fallback sicuro offline e protezione errori)
+        const rawLucide = window.lucide || { createIcons: () => {} };
+        const lucide = {
+            createIcons: (opts) => {
+                try {
+                    if (opts && opts.root) rawLucide.createIcons(opts);
+                    else rawLucide.createIcons();
+                } catch (e) {
+                    try { rawLucide.createIcons(); } catch (e2) {}
+                }
+            }
+        };
         lucide.createIcons();
 
         // 1. CONFIGURAZIONE FIREBASE
@@ -401,8 +411,19 @@
         const app = initializeApp(firebaseConfig);
         // Forza la persistenza in memoria per evitare i blocchi di IndexedDB sui browser mobili in locale (file://)
         const auth = initializeAuth(app, { persistence: browserLocalPersistence });
+        // Su smartphone/PWA standalone usiamo persistentSingleTabManager({ forceOwnership: true })
+        // così l'app in primo piano ha sempre possesso diretto del canale live (evitando blocchi da schede sospese in background).
+        // experimentalAutoDetectLongPolling: true previene i blocchi silenziosi dello stream WebChannel su rete mobile 4G/5G.
+        const isMobileOrStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+            || window.navigator.standalone === true
+            || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
         const db = initializeFirestore(app, {
-            localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})
+            localCache: persistentLocalCache({
+                tabManager: isMobileOrStandalone
+                    ? persistentSingleTabManager({ forceOwnership: true })
+                    : persistentMultipleTabManager()
+            }),
+            experimentalAutoDetectLongPolling: true
         });
 
         // Wrapper intelligenti per scritture Firestore Offline-First:
@@ -450,6 +471,7 @@
                 audit_logs: []
             },
             allegatiCountMap: {},
+            spesaLiveMeta: { fromCache: true, hasPendingWrites: false, lastSyncTs: null },
             allegatiAperti: { idTarget: null, collezione: null },
             flipState: { 'spesa-flipper': false, 'detersivi-flipper': false },
             searchSpesa: '',
@@ -915,6 +937,8 @@
         }
 
         let activeUnsubscribes = [];
+        let unsubscribeSpesa = null;
+        let spesaReconnectTimer = null;
         let renderDebounceTimer = null;
         function scheduleRender() {
             if (renderDebounceTimer) clearTimeout(renderDebounceTimer);
@@ -924,9 +948,97 @@
             }, 45);
         }
 
+        function avviaListenerSpesa() {
+            if (!refs.cibo_spesa) return;
+            if (unsubscribeSpesa) {
+                try { unsubscribeSpesa(); } catch (e) {}
+                unsubscribeSpesa = null;
+            }
+            if (spesaReconnectTimer) {
+                clearTimeout(spesaReconnectTimer);
+                spesaReconnectTimer = null;
+            }
+            unsubscribeSpesa = onSnapshot(
+                refs.cibo_spesa,
+                { includeMetadataChanges: true },
+                (snap) => {
+                    const lista = [];
+                    snap.forEach(d => lista.push({ id: d.id, ...d.data() }));
+                    window.appState.dati.cibo_spesa = lista;
+                    window.appState.spesaLiveMeta = {
+                        fromCache: !!snap.metadata.fromCache,
+                        hasPendingWrites: !!snap.metadata.hasPendingWrites,
+                        lastSyncTs: snap.metadata.fromCache ? (window.appState.spesaLiveMeta?.lastSyncTs || null) : Date.now()
+                    };
+                    if (window.appState.vistaAttuale === 'cibo') {
+                        if (window.appState.sottoCategoria === 'Spesa live') {
+                            renderizzaContenuto();
+                        } else if (window.appState.sottoCategoria === 'Lista della Spesa') {
+                            scheduleRender();
+                        }
+                    }
+                },
+                (err) => {
+                    console.error("Errore listener live cibo_spesa:", err);
+                    window.appState.spesaLiveMeta = {
+                        ...(window.appState.spesaLiveMeta || {}),
+                        fromCache: true
+                    };
+                    if (window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Spesa live') {
+                        scheduleRender();
+                    }
+                    if (!spesaReconnectTimer && auth.currentUser) {
+                        spesaReconnectTimer = setTimeout(() => {
+                            spesaReconnectTimer = null;
+                            if (auth.currentUser) avviaListenerSpesa();
+                        }, 3000);
+                    }
+                }
+            );
+        }
+
+        window.sincronizzaSpesaLive = async (mostraFeedback = false) => {
+            if (!refs.cibo_spesa || !auth.currentUser) return;
+            if (!navigator.onLine) {
+                if (mostraFeedback) mostraNotifica("Sei offline: la lista si aggiornerà appena torna la linea.", "info");
+                return;
+            }
+            try {
+                await enableNetwork(db).catch(() => {});
+                const hasPending = !!window.appState.spesaLiveMeta?.hasPendingWrites;
+                if (!hasPending) {
+                    const serverSnap = await Promise.race([
+                        getDocsFromServer(refs.cibo_spesa),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout_sync')), 4000))
+                    ]);
+                    const fresh = [];
+                    serverSnap.forEach(d => fresh.push({ id: d.id, ...d.data() }));
+                    window.appState.dati.cibo_spesa = fresh;
+                    window.appState.spesaLiveMeta = { fromCache: false, hasPendingWrites: false, lastSyncTs: Date.now() };
+                }
+                avviaListenerSpesa();
+                if (window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Spesa live' || window.appState.sottoCategoria === 'Lista della Spesa')) {
+                    renderizzaContenuto();
+                }
+                if (mostraFeedback) mostraNotifica("Spesa Live sincronizzata!", "success", 2000);
+            } catch (err) {
+                console.warn("Risincronizzazione Spesa Live:", err);
+                avviaListenerSpesa();
+                if (mostraFeedback) mostraNotifica("Rete lenta: riconnessione live in corso...", "info");
+            }
+        };
+
         function rimuoviListenerDatabase() {
             activeUnsubscribes.forEach(unsub => { try { unsub(); } catch(e) {} });
             activeUnsubscribes = [];
+            if (unsubscribeSpesa) {
+                try { unsubscribeSpesa(); } catch(e) {}
+                unsubscribeSpesa = null;
+            }
+            if (spesaReconnectTimer) {
+                clearTimeout(spesaReconnectTimer);
+                spesaReconnectTimer = null;
+            }
             if (renderDebounceTimer) {
                 clearTimeout(renderDebounceTimer);
                 renderDebounceTimer = null;
@@ -1014,11 +1126,7 @@
             refs.tessere = collection(db, 'artifacts', APP_ID, 'users', currentUserId, 'tessere');
             refs.calendario = collection(db, 'artifacts', APP_ID, 'users', currentUserId, 'calendario');
 
-            activeUnsubscribes.push(onSnapshot(refs.cibo_spesa, (snap) => {
-                window.appState.dati.cibo_spesa = [];
-                snap.forEach(d => window.appState.dati.cibo_spesa.push({ id: d.id, ...d.data() }));
-                if(window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Lista della Spesa' || window.appState.sottoCategoria === 'Spesa live')) scheduleRender();
-            }));
+            avviaListenerSpesa();
             activeUnsubscribes.push(onSnapshot(refs.cibo_menu, (snap) => {
                 window.appState.dati.cibo_menu = [];
                 snap.forEach(d => window.appState.dati.cibo_menu.push({ id: d.id, ...d.data() }));
@@ -1148,6 +1256,9 @@
             renderizzaContenuto();
             const mc = document.getElementById('main-content');
             if (mc) mc.scrollTop = 0;
+            if (vista === 'cibo' && titolo === 'Spesa live' && navigator.onLine && window.appState.spesaLiveMeta?.fromCache) {
+                window.sincronizzaSpesaLive(false);
+            }
         };
 
         // --- RENDERIZZAZIONE MOTORE PRINCIPALE ---
@@ -4222,6 +4333,13 @@
             if (!window.puoModificare('cibo')) return mostraNotifica("Non hai i permessi per questa operazione.", "error");
             let data = { in_lista: toLista, comprato: false, preso_da: '', preso_ts: null, ts: Date.now() };
             if (!toLista) data.quantita = ''; // Svuota la quantità se torna in dispensa
+            const itemLocale = (window.appState.dati.cibo_spesa || []).find(s => s.id === id);
+            if (itemLocale) {
+                Object.assign(itemLocale, data);
+                if (window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Spesa live' || window.appState.sottoCategoria === 'Lista della Spesa')) {
+                    renderizzaContenuto();
+                }
+            }
             try {
                 await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', id), data);
             } catch (err) {
@@ -4242,11 +4360,21 @@
         window.toggleSpesaComprato = async (id, isChecked) => {
             if (!window.puoModificare('cibo')) return mostraNotifica("Non hai i permessi per questa operazione.", "error");
             const utente = (isChecked && auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split('@')[0] : '';
+            const nowTs = Date.now();
+            const itemLocale = (window.appState.dati.cibo_spesa || []).find(s => s.id === id);
+            if (itemLocale) {
+                itemLocale.comprato = isChecked;
+                itemLocale.preso_da = utente;
+                itemLocale.preso_ts = isChecked ? nowTs : null;
+                if (window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Spesa live' || window.appState.sottoCategoria === 'Lista della Spesa')) {
+                    renderizzaContenuto();
+                }
+            }
             try {
                 await updateDoc(doc(db, 'artifacts', APP_ID, 'users', currentUserId, 'cibo_spesa', id), {
                     comprato: isChecked,
                     preso_da: utente,
-                    preso_ts: isChecked ? Date.now() : null
+                    preso_ts: isChecked ? nowTs : null
                 });
             } catch (err) {
                 console.error("Errore spunta spesa:", err);
@@ -5042,17 +5170,42 @@
             return `
             <div class="max-w-3xl mx-auto mt-1 space-y-5">
                 <!-- Barra di avanzamento Live -->
+                ${(() => {
+                    const meta = window.appState.spesaLiveMeta || {};
+                    let badgeCls = 'bg-emerald-100 text-emerald-700';
+                    let dotCls = 'bg-emerald-500 animate-pulse';
+                    let badgeLbl = 'Sync Live';
+                    if (!navigator.onLine) {
+                        badgeCls = 'bg-amber-100 text-amber-700';
+                        dotCls = 'bg-amber-500';
+                        badgeLbl = 'Offline';
+                    } else if (meta.hasPendingWrites) {
+                        badgeCls = 'bg-blue-100 text-blue-700';
+                        dotCls = 'bg-blue-500 animate-pulse';
+                        badgeLbl = 'Invio...';
+                    } else if (meta.fromCache) {
+                        badgeCls = 'bg-amber-100 text-amber-700';
+                        dotCls = 'bg-amber-500 animate-pulse';
+                        badgeLbl = 'Riconnessione...';
+                    }
+                    return `
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
                     <div class="flex items-center justify-between gap-2 mb-2.5">
-                        <div class="flex items-center gap-2">
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${navigator.onLine ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
-                                <span class="w-2 h-2 rounded-full ${navigator.onLine ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}"></span>
-                                ${navigator.onLine ? 'Sync Live' : 'Offline'}
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${badgeCls}">
+                                <span class="w-2 h-2 rounded-full ${dotCls}"></span>
+                                ${badgeLbl}
                             </span>
                             <span class="text-xs font-semibold text-slate-500">${mancantiCount === 0 ? 'Tutto nel carrello!' : `Mancano <strong>${mancantiCount}</strong> ${mancantiCount === 1 ? 'articolo' : 'articoli'}`}</span>
                         </div>
-                        <span class="text-sm font-black text-slate-800">${presiCount} / ${totale}</span>
-                    </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <button type="button" onclick="sincronizzaSpesaLive(true)" class="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors" title="Forza sincronizzazione live">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <span class="text-sm font-black text-slate-800">${presiCount} / ${totale}</span>
+                        </div>
+                    </div>`;
+                })()}
                     <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
                         <div class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300" style="width: ${perc}%"></div>
                     </div>
@@ -5969,12 +6122,38 @@
         window.addEventListener('online', () => {
             window.aggiornaStatoRete();
             richiediVerificaCacheOffline();
+            enableNetwork(db).catch(() => {});
+            if (auth.currentUser && refs.cibo_spesa) {
+                window.sincronizzaSpesaLive(false);
+            }
             mostraNotifica("Connessione ripristinata. Sincronizzazione in corso...", "success");
         });
         
         window.addEventListener('offline', () => {
             window.aggiornaStatoRete();
+            if (window.appState.vistaAttuale === 'cibo' && window.appState.sottoCategoria === 'Spesa live') {
+                scheduleRender();
+            }
             mostraNotifica("Sei Offline. Le modifiche verranno salvate sul dispositivo.", "error");
+        });
+
+        // Risveglia il canale live quando il telefono esce dallo standby o torna sull'app
+        let lastResumeSyncTs = 0;
+        const gestisciRipresaApp = () => {
+            if (!auth.currentUser || !navigator.onLine) return;
+            const now = Date.now();
+            if (now - lastResumeSyncTs < 3000) return;
+            lastResumeSyncTs = now;
+            enableNetwork(db).catch(() => {});
+            if (window.appState.vistaAttuale === 'cibo' && (window.appState.sottoCategoria === 'Spesa live' || window.appState.sottoCategoria === 'Lista della Spesa')) {
+                window.sincronizzaSpesaLive(false);
+            }
+        };
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') gestisciRipresaApp();
+        });
+        window.addEventListener('pageshow', (ev) => {
+            if (ev.persisted) gestisciRipresaApp();
         });
 
         // Inizializza subito lo stato
